@@ -56,12 +56,17 @@ def render(
     ax.set_aspect("equal")
     ax.axis("off")
 
-    mesh = ax.pcolormesh(
-        result.xarray,
-        result.yarray,
+    extent = [
+        result.xarray.min(), result.xarray.max(),
+        result.yarray.min(), result.yarray.max(),
+    ]
+    mesh = ax.imshow(
         result.imdata,
         cmap=colormap,
-        shading="auto",
+        extent=extent,
+        origin="lower",
+        interpolation="bilinear",
+        aspect="equal",
     )
 
     if show_colorbar:

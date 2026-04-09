@@ -94,7 +94,11 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
     tile_reps = (params.repeat[1], params.repeat[0])
     imdata = np.tile(imdata, tile_reps)
 
-    # Real-space projection
+    # Transpose: cube data is (x-grid, y-grid) but matplotlib expects
+    # (rows=y, cols=x) so that X increases along columns.
+    imdata = imdata.T
+
+    # Real-space projection (now in matplotlib orientation: rows=y, cols=x)
     xarray, yarray = _real_space_projection(
         imdata.shape, cube.atoms.cell, params.repeat
     )
@@ -131,7 +135,10 @@ def _constant_current(
     first exceeds *rho* (scanning from the vacuum side).  The returned plane
     contains the apparent height values.
     """
-    zmax = cube.nz * cube.dz - zcut
+    z_total = cube.nz * cube.dz
+    zmax = z_total - zcut
+    # Minimum z threshold: at least 1 grid point, but not more than 10% of cell
+    z_floor = min(cube.dz, z_total * 0.1)
     plane = np.empty((cube.nx, cube.ny))
     missed = 0
 
@@ -139,7 +146,7 @@ def _constant_current(
         for j in range(cube.ny):
             itmp = np.argmax(cube.data[i, j, :] > rho)
             z_val = itmp * cube.dz
-            if z_val < 1.0 or z_val > zmax:
+            if z_val < z_floor or z_val > zmax:
                 plane[i, j] = zmax
                 missed += 1
             else:
@@ -188,23 +195,26 @@ def _real_space_projection(
     xarray, yarray : np.ndarray
         2-D coordinate arrays matching *shape*.
     """
-    ny, nx = shape  # rows=ny, cols=nx in the tiled image
+    nrows, ncols = shape  # after transpose: rows=y-grid, cols=x-grid
     cell = np.asarray(cell)
 
     # 2-D cell vectors scaled by repeats
-    #   cell[0] is the first lattice vector, cell[1] the second
-    #   repeat[1] scales the first vector, repeat[0] the second
-    cell_2d = np.array(
-        [cell[0, :2] * repeat[1], cell[1, :2] * repeat[0]]
-    )
+    #   cell[0] is the first lattice vector (x), cell[1] the second (y)
+    #   repeat[1] scales cell[0], repeat[0] scales cell[1]
+    cell_x = cell[0, :2] * repeat[1]  # x-direction cell vector
+    cell_y = cell[1, :2] * repeat[0]  # y-direction cell vector
 
-    # Fractional coordinates on a regular grid [0, 1]
-    frac_y = np.linspace(0, 1, ny)
-    frac_x = np.linspace(0, 1, nx)
-    fy, fx = np.meshgrid(frac_y, frac_x, indexing="ij")
+    # Fractional coordinates: cols map to x (cell[0]), rows map to y (cell[1])
+    frac_x = np.linspace(0, 1, ncols)  # x fractions along columns
+    frac_y = np.linspace(0, 1, nrows)  # y fractions along rows
 
-    # Stack fractional coords and transform: [frac_a, frac_b] @ cell_2d
-    frac = np.stack([fy, fx], axis=-1)          # (ny, nx, 2)
-    cart = frac @ cell_2d                        # (ny, nx, 2)
+    # Build 2-D coordinate arrays with correct orientation for pcolormesh:
+    # X[i,j] must increase along j (columns), Y[i,j] along i (rows)
+    fx, fy = np.meshgrid(frac_x, frac_y)  # default indexing="xy"
 
-    return cart[..., 0], cart[..., 1]
+    # Transform fractional → Cartesian
+    # Each point: cart = frac_x * cell_x + frac_y * cell_y
+    xarray = fx * cell_x[0] + fy * cell_y[0]
+    yarray = fx * cell_x[1] + fy * cell_y[1]
+
+    return xarray, yarray

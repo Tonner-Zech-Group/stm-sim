@@ -12,7 +12,8 @@ class TestConstantCurrent:
         cube = read_cube(ldos_cube_path)
         params = STMParams(mode="constant_current", rho=1e-3, sigma=1, zoom=1)
         result = simulate(cube, params)
-        assert result.imdata.shape == (cube.nx, cube.ny)
+        # Transposed for matplotlib: (rows=ny, cols=nx)
+        assert result.imdata.shape == (cube.ny, cube.nx)
 
     def test_output_shape_with_repeat(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
@@ -20,7 +21,7 @@ class TestConstantCurrent:
             mode="constant_current", rho=1e-3, repeat=(2, 2), sigma=1, zoom=1
         )
         result = simulate(cube, params)
-        assert result.imdata.shape == (cube.nx * 2, cube.ny * 2)
+        assert result.imdata.shape == (cube.ny * 2, cube.nx * 2)
 
     def test_no_nans(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
@@ -41,7 +42,8 @@ class TestConstantHeight:
         cube = read_cube(ldos_cube_path)
         params = STMParams(mode="constant_height", height=1.0, sigma=1, zoom=1)
         result = simulate(cube, params)
-        assert result.imdata.shape == (cube.nx, cube.ny)
+        # Transposed for matplotlib: (rows=ny, cols=nx)
+        assert result.imdata.shape == (cube.ny, cube.nx)
 
     def test_positive_density(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
