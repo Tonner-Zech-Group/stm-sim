@@ -96,6 +96,7 @@ stm_sim/
     core.py         # STM simulation (constant-current, constant-height, projection)
     plotting.py     # Headless image rendering (Agg backend)
     cli.py          # Command-line interface
+    vol2cube.py     # AMS TAPE41 → cube converter (optional, requires scm.plams)
 ```
 
 ## Tests
