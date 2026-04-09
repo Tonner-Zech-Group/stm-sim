@@ -1,0 +1,126 @@
+= stm-sim =
+
+Simulated STM image generation from DFT cube files using the Tersoff-Hamann approximation.
+
+Part of the PThC3 (BSc 6th semester) Praktikum at Universitat Leipzig.
+
+== Overview ==
+
+<code>stm-sim</code> reads Gaussian cube files (e.g. LDOS data from BAND/AMS or VASP) and produces simulated Scanning Tunneling Microscopy images in two modes:
+
+* '''Constant current''': finds the z-height where electron density equals a threshold — produces a topographic map
+* '''Constant height''': slices the density at a fixed height — produces a current map
+
+== Installation ==
+
+<pre>
+pip install -e .
+</pre>
+
+For the desktop interactive GUI (requires Tk):
+<pre>
+pip install -e ".[interactive]"
+</pre>
+
+For development (adds pytest):
+<pre>
+pip install -e ".[dev]"
+</pre>
+
+== Usage ==
+
+=== Command line ===
+
+<pre>
+# Constant-current image (default)
+stm-sim LDOS.cube --rho 0.001 -o stm_image.png
+
+# Constant-height image
+stm-sim LDOS.cube -m constant_height -H 1.5 -o stm_image.png
+
+# 2x2 supercell repeat
+stm-sim LDOS.cube --rho 0.001 -r 22 -o stm_2x2.png
+
+# All options
+stm-sim --help
+</pre>
+
+=== Python API ===
+
+<pre>
+from stm_sim.io import read_cube
+from stm_sim.core import STMParams, simulate
+from stm_sim.plotting import save_png
+
+cube = read_cube("LDOS.cube")
+params = STMParams(mode="constant_current", rho=1e-3, repeat=(2, 2))
+result = simulate(cube, params)
+save_png(result, "stm_image.png", atoms=cube.atoms, repeat=(2, 2))
+</pre>
+
+=== Generating cube files from AMS TAPE41 ===
+
+If your DFT calculation was run with AMS/BAND and produced a TAPE41 file, use the included <code>vol2cube</code> converter (requires a working AMS/PLAMS installation):
+
+<pre>
+python -m stm_sim.vol2cube STM.results/ --centering --flip
+</pre>
+
+This is planned to be automated in the web interface (Phase 2).
+
+== CLI options ==
+
+{| class="wikitable"
+! Flag !! Default !! Description
+|-
+| <code>cubefile</code> || (required) || Path to Gaussian .cube file
+|-
+| <code>-m, --mode</code> || constant_current || constant_current or constant_height
+|-
+| <code>--rho</code> || 1e-4 || Density threshold (constant-current)
+|-
+| <code>-H, --height</code> || 20 || Scan height in Angstrom (constant-height)
+|-
+| <code>-r, --repeat</code> || 11 || Unit cell repeats as two digits, e.g. 22
+|-
+| <code>-c, --colormap</code> || Greys_r || Matplotlib colormap name
+|-
+| <code>--sigma</code> || 3 || Gaussian smoothing sigma (grid points)
+|-
+| <code>-z, --zoom</code> || 2 || Interpolation zoom factor
+|-
+| <code>--zcut</code> || 0 || Height cutoff (Angstrom)
+|-
+| <code>-o, --output</code> || <stem>_stm.png || Output file path
+|-
+| <code>--no-atoms</code> || || Disable atom overlay
+|-
+| <code>--no-colorbar</code> || || Disable colour bar
+|-
+| <code>--dpi</code> || 300 || Image resolution
+|}
+
+== Package structure ==
+
+<pre>
+stm_sim/
+    __init__.py     # Version
+    defaults.py     # Colour dictionaries, default parameters
+    io.py           # Cube file reader (ASE)
+    core.py         # STM simulation (constant-current, constant-height, projection)
+    plotting.py     # Headless image rendering (Agg backend)
+    cli.py          # Command-line interface
+</pre>
+
+== Tests ==
+
+<pre>
+pytest tests/ -v
+</pre>
+
+== Planned features (Phase 2) ==
+
+* Web interface (FastAPI) for student self-service
+* TAPE41 upload with automatic cube conversion
+* Session management and result caching
+* Docker deployment for GPU workstation

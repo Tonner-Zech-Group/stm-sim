@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0", "setuptools-scm"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stm-sim"
+version = "0.1.0"
+description = "Simulated STM image generation from DFT cube files (Tersoff-Hamann approximation)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "ase>=3.22",
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+interactive = ["matplotlib[tk]"]
+plams = ["plams"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+stm-sim = "stm_sim.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["stm_sim*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
