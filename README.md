@@ -66,7 +66,7 @@ If your DFT calculation was run with AMS/BAND and produced a TAPE41 file, use th
 python -m stm_sim.vol2cube STM.results/ --centering --flip
 ```
 
-This is planned to be automated in the web interface (Phase 2).
+This is planned to be automated in the web interface.
 
 ## CLI options
 
@@ -97,6 +97,45 @@ stm_sim/
     plotting.py     # Headless image rendering (Agg backend)
     cli.py          # Command-line interface
     vol2cube.py     # AMS TAPE41 → cube converter (optional, requires scm.plams)
+stm_web/
+    app.py          # FastAPI web application
+    sessions.py     # Cube data cache
+    templates/      # Jinja2 HTML templates
+    static/         # CSS
+```
+
+## Web interface
+
+A FastAPI-based web app lets students upload cube files and generate STM images in the browser.
+
+### Development
+
+```bash
+pip install -e ".[web,dev]"
+uvicorn stm_web.app:app --reload
+```
+
+Open http://localhost:8000 to access the upload form.
+
+### Docker deployment
+
+```bash
+docker compose up -d
+```
+
+The service listens on port 8000. To enable TAPE41 conversion inside the container, uncomment the AMS volume mount in `docker-compose.yml`.
+
+### Web app structure
+
+```
+stm_web/
+    __init__.py
+    app.py              # FastAPI application
+    sessions.py         # Cube data cache (SHA-256 keyed, TTL 2h)
+    templates/
+        index.html      # Upload form + result display
+    static/
+        style.css       # Universitat Leipzig themed styling
 ```
 
 ## Tests
@@ -105,9 +144,7 @@ stm_sim/
 pytest tests/ -v
 ```
 
-## Planned features (Phase 2)
+## Planned features
 
-- Web interface (FastAPI) for student self-service
-- TAPE41 upload with automatic cube conversion
-- Session management and result caching
-- Docker deployment for GPU workstation
+- TAPE41 upload with automatic cube conversion in the web UI
+- Session persistence across container restarts

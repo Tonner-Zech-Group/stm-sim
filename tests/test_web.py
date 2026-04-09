@@ -1,0 +1,76 @@
+"""Tests for the FastAPI web application."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from stm_web.app import app, cache
+
+client = TestClient(app)
+
+CUBE_PATH = Path(__file__).parent / "test_data" / "LDOS.cube"
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    yield
+    cache.cleanup_expired()
+
+
+def test_index_page():
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "STM Simulator" in r.text
+
+
+def test_simulate_constant_current():
+    with open(CUBE_PATH, "rb") as f:
+        r = client.post(
+            "/simulate",
+            files={"cubefile": ("LDOS.cube", f, "application/octet-stream")},
+            data={
+                "group_number": "7",
+                "mode": "constant_current",
+                "rho": "0.001",
+                "height": "20",
+                "repeat": "11",
+                "colormap": "Greys_r",
+                "sigma": "1",
+                "zoom": "1",
+            },
+        )
+    assert r.status_code == 200
+    assert "image_data" in r.text or "data:image/png;base64," in r.text
+    assert "Group 7" in r.text
+
+
+def test_simulate_constant_height():
+    with open(CUBE_PATH, "rb") as f:
+        r = client.post(
+            "/simulate",
+            files={"cubefile": ("LDOS.cube", f, "application/octet-stream")},
+            data={
+                "group_number": "2",
+                "mode": "constant_height",
+                "rho": "0.001",
+                "height": "1.0",
+                "repeat": "11",
+                "colormap": "afmhot",
+                "sigma": "1",
+                "zoom": "1",
+            },
+        )
+    assert r.status_code == 200
+    assert "data:image/png;base64," in r.text
+
+
+def test_simulate_empty_upload():
+    r = client.post(
+        "/simulate",
+        files={"cubefile": ("empty.cube", b"", "application/octet-stream")},
+        data={"mode": "constant_current", "rho": "0.001", "height": "20",
+              "repeat": "11", "colormap": "Greys_r", "sigma": "1", "zoom": "1"},
+    )
+    assert r.status_code == 200
+    assert "No file uploaded" in r.text

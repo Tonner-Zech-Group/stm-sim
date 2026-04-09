@@ -18,13 +18,14 @@ dependencies = [
 [project.optional-dependencies]
 interactive = ["matplotlib[tk]"]
 plams = ["plams"]
-dev = ["pytest>=7.0"]
+web = ["fastapi>=0.100", "uvicorn>=0.20", "python-multipart>=0.0.6", "jinja2>=3.1"]
+dev = ["pytest>=7.0", "httpx>=0.24"]
 
 [project.scripts]
 stm-sim = "stm_sim.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["stm_sim*"]
+include = ["stm_sim*", "stm_web*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
