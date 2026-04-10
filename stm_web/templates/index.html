@@ -9,7 +9,7 @@
 <body>
     <header>
         <h1>STM Simulator</h1>
-        <p class="subtitle">Tersoff-Hamann STM image generation from DFT cube files</p>
+        <p class="subtitle">Tersoff-Hamann STM image generation from DFT data</p>
     </header>
 
     <main>
@@ -21,14 +21,42 @@
             <fieldset>
                 <legend>Upload &amp; Identification</legend>
                 <div class="field">
-                    <label for="cubefile">Cube file</label>
-                    <input type="file" id="cubefile" name="cubefile" accept=".cube,.cub" required>
+                    <label for="cubefile">Data file (cube or TAPE41)</label>
+                    <input type="file" id="cubefile" name="cubefile" required
+                           onchange="onFileSelected(this)">
+                    <small class="hint">Upload a Gaussian .cube file or an AMS TAPE41 file</small>
                 </div>
                 <div class="field">
                     <label for="group_number">Group number</label>
                     <input type="text" id="group_number" name="group_number"
                            value="{{ group_number or '' }}" placeholder="e.g. 3">
                 </div>
+            </fieldset>
+
+            <fieldset id="tape41-options" style="display:none">
+                <legend>TAPE41 Options</legend>
+                {% if has_plams %}
+                <div class="field-row">
+                    <div class="field checkbox-field">
+                        <label>
+                            <input type="checkbox" name="centering" value="true"
+                                   {{ 'checked' if centering else '' }}>
+                            Apply centering
+                        </label>
+                        <small class="hint">Shift atoms so centroid is at origin</small>
+                    </div>
+                    <div class="field checkbox-field">
+                        <label>
+                            <input type="checkbox" name="flip" value="true"
+                                   {{ 'checked' if flip else '' }}>
+                            Flip y-axis
+                        </label>
+                        <small class="hint">Compensate AMS 2D-PBC mirror artifact</small>
+                    </div>
+                </div>
+                {% else %}
+                <p class="warning">TAPE41 support is not available (plams not installed).</p>
+                {% endif %}
             </fieldset>
 
             <fieldset>
@@ -132,6 +160,13 @@
             document.getElementById('height-field').style.display =
                 mode === 'constant_height' ? '' : 'none';
         }
+
+        function onFileSelected(input) {
+            const name = (input.files[0] || {}).name || '';
+            const isCube = name.toLowerCase().endsWith('.cube') || name.toLowerCase().endsWith('.cub');
+            document.getElementById('tape41-options').style.display = isCube ? 'none' : '';
+        }
+
         toggleParams();
     </script>
 </body>

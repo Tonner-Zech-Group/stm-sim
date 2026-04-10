@@ -58,15 +58,22 @@ result = simulate(cube, params)
 save_png(result, "stm_image.png", atoms=cube.atoms, repeat=(2, 2))
 </pre>
 
-=== Generating cube files from AMS TAPE41 ===
+=== Converting AMS TAPE41 to cube files ===
 
-If your DFT calculation was run with AMS/BAND and produced a TAPE41 file, use the included <code>vol2cube</code> converter (requires a working AMS/PLAMS installation):
+If your DFT calculation was run with AMS/BAND and produced a TAPE41 file, use the included <code>vol2cube</code> converter:
 
 <pre>
-python -m stm_sim.vol2cube STM.results/ --centering --flip
+# Convert all volumes
+python -m stm_sim.vol2cube path/to/TAPE41
+
+# Convert specific volume with centering and y-flip
+python -m stm_sim.vol2cube path/to/TAPE41 -v LDOS --centering --flip
+
+# List available volumes
+python -m stm_sim.vol2cube path/to/TAPE41 -p
 </pre>
 
-This is planned to be automated in the web interface.
+Requires <code>plams</code> (automatically included in the Docker image). Reads geometry directly from the TAPE41 — no full AMS installation needed.
 
 == CLI options ==
 
@@ -120,12 +127,12 @@ stm_web/
 
 == Web interface ==
 
-A FastAPI-based web app lets students upload cube files and generate STM images in the browser.
+A FastAPI-based web app lets students upload cube files '''or TAPE41 files''' and generate STM images in the browser. TAPE41 files are automatically converted to cube format on upload.
 
 === Development ===
 
 <pre>
-pip install -e ".[web,dev]"
+pip install -e ".[web,plams,dev]"
 uvicorn stm_web.app:app --reload
 </pre>
 
@@ -137,7 +144,7 @@ Open http://localhost:8000 to access the upload form.
 docker compose up -d
 </pre>
 
-The service listens on port 8000. To enable TAPE41 conversion inside the container, uncomment the AMS volume mount in <code>docker-compose.yml</code>.
+The service listens on port 8000. TAPE41 conversion is included (<code>plams</code> installed automatically).
 
 == Tests ==
 
@@ -147,5 +154,4 @@ pytest tests/ -v
 
 == Planned features ==
 
-* TAPE41 upload with automatic cube conversion in the web UI
 * Session persistence across container restarts

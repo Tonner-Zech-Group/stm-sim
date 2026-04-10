@@ -1,12 +1,13 @@
 """FastAPI web application for STM image generation.
 
-Students upload a cube file (or TAPE41), select imaging parameters,
+Students upload a cube file or TAPE41, select imaging parameters,
 and receive an annotated STM image.
 """
 
 from __future__ import annotations
 
 import base64
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,7 +17,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from stm_sim.core import STMParams, simulate
+from stm_sim.io import read_cube
 from stm_sim.plotting import render_to_bytes
+from stm_sim.vol2cube import HAS_PLAMS, convert_tape41
 
 from .sessions import SessionCache
 
@@ -32,14 +35,22 @@ async def lifespan(app: FastAPI):
     cache.clear()
 
 
-app = FastAPI(title="STM Simulator", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="STM Simulator", version="0.2.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="static")
+
+
+def _is_tape41(filename: str) -> bool:
+    """Detect whether an uploaded file is a TAPE41 (not a cube file)."""
+    name = filename.lower()
+    return not name.endswith((".cube", ".cub"))
 
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     """Serve the upload form."""
-    return TEMPLATES.TemplateResponse(request, "index.html")
+    return TEMPLATES.TemplateResponse(
+        request, "index.html", context={"has_plams": HAS_PLAMS}
+    )
 
 
 @app.post("/simulate", response_class=HTMLResponse)
@@ -54,23 +65,62 @@ async def run_simulation(
     colormap: str = Form("Greys_r"),
     sigma: float = Form(3.0),
     zoom: int = Form(2),
+    centering: bool = Form(False),
+    flip: bool = Form(False),
 ):
-    """Process an uploaded cube file and return the STM image."""
+    """Process an uploaded cube or TAPE41 file and return the STM image."""
     raw = await cubefile.read()
     if not raw:
         return TEMPLATES.TemplateResponse(
-            request, "index.html", context={"error": "No file uploaded."}
+            request, "index.html",
+            context={"error": "No file uploaded.", "has_plams": HAS_PLAMS},
         )
+
+    filename = cubefile.filename or "upload.cube"
+    key = cache.file_hash(raw)
+
+    # Handle TAPE41 files: convert to cube first
+    if _is_tape41(filename):
+        if not HAS_PLAMS:
+            return TEMPLATES.TemplateResponse(
+                request, "index.html",
+                context={
+                    "error": "TAPE41 upload requires plams, which is not installed.",
+                    "has_plams": HAS_PLAMS,
+                },
+            )
+        # Check cache for already-converted cube
+        cube = cache.get(key)
+        if cube is None:
+            with tempfile.TemporaryDirectory(prefix="stm_tape41_") as tmpdir:
+                tape41_path = Path(tmpdir) / "TAPE41"
+                tape41_path.write_bytes(raw)
+                cube_paths = convert_tape41(
+                    tape41_path,
+                    output_dir=tmpdir,
+                    do_centering=centering,
+                    do_flip=flip,
+                )
+                if not cube_paths:
+                    return TEMPLATES.TemplateResponse(
+                        request, "index.html",
+                        context={
+                            "error": "No volume data found in TAPE41.",
+                            "has_plams": HAS_PLAMS,
+                        },
+                    )
+                cube = read_cube(cube_paths[0])
+                # Store in cache using the raw cube file bytes
+                cube_bytes = cube_paths[0].read_bytes()
+                cache.store_cube(key, cube_bytes, "converted.cube")
+    else:
+        cube = cache.store_cube(key, raw, filename)
 
     # Parse repeat string
     try:
         rep = (int(repeat[0]), int(repeat[1]))
     except (IndexError, ValueError):
         rep = (1, 1)
-
-    # Cache the parsed cube data
-    key = cache.file_hash(raw)
-    cube = cache.store_cube(key, raw, cubefile.filename or "upload.cube")
 
     params = STMParams(
         mode=mode,
@@ -107,6 +157,7 @@ async def run_simulation(
         request,
         "index.html",
         context={
+            "has_plams": HAS_PLAMS,
             "image_data": img_b64,
             "title": title,
             "group_number": group_number,
@@ -117,6 +168,8 @@ async def run_simulation(
             "colormap": colormap,
             "sigma": sigma,
             "zoom": zoom,
+            "centering": centering,
+            "flip": flip,
             "missed": result.missed if mode == "constant_current" else None,
             "grid_info": f"{cube.nx} × {cube.ny} × {cube.nz}",
         },

@@ -10,6 +10,7 @@ from stm_web.app import app, cache
 client = TestClient(app)
 
 CUBE_PATH = Path(__file__).parent / "test_data" / "LDOS.cube"
+TAPE41_PATH = Path(__file__).parent / "test_data" / "TAPE41"
 
 
 @pytest.fixture(autouse=True)
@@ -74,3 +75,46 @@ def test_simulate_empty_upload():
     )
     assert r.status_code == 200
     assert "No file uploaded" in r.text
+
+
+def test_simulate_tape41_upload():
+    """Upload a TAPE41 file and verify it gets converted and rendered."""
+    with open(TAPE41_PATH, "rb") as f:
+        r = client.post(
+            "/simulate",
+            files={"cubefile": ("TAPE41", f, "application/octet-stream")},
+            data={
+                "group_number": "5",
+                "mode": "constant_height",
+                "rho": "0.001",
+                "height": "0.5",
+                "repeat": "11",
+                "colormap": "Greys_r",
+                "sigma": "1",
+                "zoom": "1",
+            },
+        )
+    assert r.status_code == 200
+    assert "data:image/png;base64," in r.text
+    assert "Group 5" in r.text
+
+
+def test_simulate_tape41_with_centering():
+    with open(TAPE41_PATH, "rb") as f:
+        r = client.post(
+            "/simulate",
+            files={"cubefile": ("TAPE41", f, "application/octet-stream")},
+            data={
+                "group_number": "1",
+                "mode": "constant_height",
+                "height": "0.5",
+                "rho": "0.001",
+                "repeat": "11",
+                "colormap": "Greys_r",
+                "sigma": "1",
+                "zoom": "1",
+                "centering": "true",
+            },
+        )
+    assert r.status_code == 200
+    assert "data:image/png;base64," in r.text

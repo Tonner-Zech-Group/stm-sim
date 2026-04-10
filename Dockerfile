@@ -11,7 +11,7 @@ COPY pyproject.toml .
 COPY stm_sim/ stm_sim/
 COPY stm_web/ stm_web/
 
-RUN pip install --no-cache-dir ".[dev]" fastapi uvicorn python-multipart jinja2
+RUN pip install --no-cache-dir ".[dev,web,plams]"
 
 EXPOSE 8000
 

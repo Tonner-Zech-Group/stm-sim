@@ -1,0 +1,98 @@
+"""Tests for stm_sim.vol2cube — TAPE41-to-cube conversion."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from stm_sim.vol2cube import (
+    HAS_PLAMS,
+    _read_atoms_from_kf,
+    convert_tape41,
+)
+
+pytestmark = pytest.mark.skipif(not HAS_PLAMS, reason="plams not installed")
+
+TAPE41_PATH = Path(__file__).parent / "test_data" / "TAPE41"
+
+
+def test_read_atoms_from_kf():
+    from scm.plams.tools.kftools import KFFile
+
+    kf = KFFile(str(TAPE41_PATH))
+    atoms = _read_atoms_from_kf(kf)
+    assert len(atoms) == 2
+    assert atoms.get_chemical_symbols() == ["C", "C"]
+    # Positions should be in Angstrom, reasonable range
+    assert np.all(np.abs(atoms.positions) < 5.0)
+
+
+def test_convert_tape41(tmp_path):
+    written = convert_tape41(TAPE41_PATH, output_dir=tmp_path)
+    assert len(written) >= 1
+    for p in written:
+        assert p.exists()
+        assert p.suffix == ".cube"
+        assert p.stat().st_size > 100
+
+
+def test_convert_tape41_specific_volume(tmp_path):
+    written = convert_tape41(TAPE41_PATH, volumes=["LDOS"], output_dir=tmp_path)
+    assert len(written) == 1
+    assert "LDOS" in written[0].name
+
+
+def test_converted_cube_readable(tmp_path):
+    """Verify the generated cube file can be read back by stm_sim.io."""
+    from stm_sim.io import read_cube
+
+    written = convert_tape41(TAPE41_PATH, volumes=["LDOS"], output_dir=tmp_path)
+    cube = read_cube(written[0])
+    assert cube.nx == 42
+    assert cube.ny == 37
+    assert cube.nz == 30
+    assert len(cube.atoms) == 2
+
+
+def test_convert_with_centering(tmp_path):
+    written = convert_tape41(
+        TAPE41_PATH, volumes=["LDOS"], output_dir=tmp_path, do_centering=True
+    )
+    from stm_sim.io import read_cube
+
+    cube = read_cube(written[0])
+    centroid = cube.atoms.positions.mean(axis=0)
+    # After centering, centroid should be near zero
+    assert np.allclose(centroid, 0.0, atol=0.1)
+
+
+def test_convert_with_flip(tmp_path):
+    from stm_sim.io import read_cube
+
+    (tmp_path / "normal").mkdir()
+    written_normal = convert_tape41(
+        TAPE41_PATH, volumes=["LDOS"], output_dir=tmp_path / "normal"
+    )
+    (tmp_path / "flipped").mkdir()
+    written_flipped = convert_tape41(
+        TAPE41_PATH, volumes=["LDOS"], output_dir=tmp_path / "flipped", do_flip=True
+    )
+    normal = read_cube(written_normal[0])
+    flipped = read_cube(written_flipped[0])
+    # y-coordinates should be negated
+    assert np.allclose(normal.atoms.positions[:, 1], -flipped.atoms.positions[:, 1])
+
+
+def test_full_pipeline(tmp_path):
+    """End-to-end: TAPE41 → cube → simulate → PNG."""
+    from stm_sim.core import STMParams, simulate
+    from stm_sim.plotting import render_to_bytes
+
+    written = convert_tape41(TAPE41_PATH, volumes=["LDOS"], output_dir=tmp_path)
+    from stm_sim.io import read_cube
+
+    cube = read_cube(written[0])
+    result = simulate(cube, STMParams(mode="constant_height", height=0.5, sigma=1, zoom=1))
+    img = render_to_bytes(result, atoms=cube.atoms)
+    assert img[:4] == b"\x89PNG"
+    assert len(img) > 1000

@@ -58,15 +58,22 @@ result = simulate(cube, params)
 save_png(result, "stm_image.png", atoms=cube.atoms, repeat=(2, 2))
 ```
 
-### Generating cube files from AMS TAPE41
+### Converting AMS TAPE41 to cube files
 
-If your DFT calculation was run with AMS/BAND and produced a TAPE41 file, use the included `vol2cube` converter (requires a working AMS/PLAMS installation):
+If your DFT calculation was run with AMS/BAND and produced a TAPE41 file, use the included `vol2cube` converter:
 
 ```bash
-python -m stm_sim.vol2cube STM.results/ --centering --flip
+# Convert all volumes
+python -m stm_sim.vol2cube path/to/TAPE41
+
+# Convert specific volume with centering and y-flip
+python -m stm_sim.vol2cube path/to/TAPE41 -v LDOS --centering --flip
+
+# List available volumes
+python -m stm_sim.vol2cube path/to/TAPE41 -p
 ```
 
-This is planned to be automated in the web interface.
+Requires `plams` (automatically included in the Docker image). The converter reads geometry directly from the TAPE41 file — no full AMS installation or ams.rkf needed.
 
 ## CLI options
 
@@ -106,12 +113,12 @@ stm_web/
 
 ## Web interface
 
-A FastAPI-based web app lets students upload cube files and generate STM images in the browser.
+A FastAPI-based web app lets students upload cube files **or TAPE41 files** and generate STM images in the browser. TAPE41 files are automatically converted to cube format on upload.
 
 ### Development
 
 ```bash
-pip install -e ".[web,dev]"
+pip install -e ".[web,plams,dev]"
 uvicorn stm_web.app:app --reload
 ```
 
@@ -123,7 +130,7 @@ Open http://localhost:8000 to access the upload form.
 docker compose up -d
 ```
 
-The service listens on port 8000. To enable TAPE41 conversion inside the container, uncomment the AMS volume mount in `docker-compose.yml`.
+The service listens on port 8000. TAPE41 conversion is included (`plams` installed automatically).
 
 ### Web app structure
 
@@ -146,5 +153,4 @@ pytest tests/ -v
 
 ## Planned features
 
-- TAPE41 upload with automatic cube conversion in the web UI
 - Session persistence across container restarts

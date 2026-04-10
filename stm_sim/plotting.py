@@ -127,35 +127,58 @@ def render_to_bytes(
 # ---------------------------------------------------------------------------
 
 
-def _overlay_atoms(ax, atoms, repeat, xarray):
-    """Plot atom positions projected onto the 2-D image plane.
+_COVALENT_RADII = {
+    "H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
+    "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39,
+    "Si": 1.11, "Ge": 1.20, "Ga": 1.22, "As": 1.19, "Ti": 1.60,
+}
+_DEFAULT_RADIUS = 0.80
+_BOND_TOLERANCE = 0.3  # Angstrom tolerance above sum of covalent radii
 
-    Uses simple scatter markers — no bond drawing. If the external
-    ``ase_atomsplotter`` package is available in the future, this can be
-    swapped for richer visualisation.
-    """
+
+def _overlay_atoms(ax, atoms, repeat, xarray):
+    """Plot atom positions with bonds projected onto the 2-D image plane."""
     positions = atoms.positions
     symbols = atoms.get_chemical_symbols()
     cell = np.asarray(atoms.cell)
 
-    all_x = []
-    all_y = []
-    all_colors = []
-
-    scale_factor = 2500 * 30 / max(np.amax(xarray), 1.0)
-
+    # Collect all atom positions across repeats
+    all_pos = []
+    all_sym = []
     for ry in range(repeat[1]):
         for rx in range(repeat[0]):
             offset = rx * cell[0, :2] + ry * cell[1, :2]
             for pos, sym in zip(positions, symbols):
-                all_x.append(pos[0] + offset[0])
-                all_y.append(pos[1] + offset[1])
-                all_colors.append(ELEMENT_COLORS.get(sym, DEFAULT_ELEMENT_COLOR))
+                all_pos.append([pos[0] + offset[0], pos[1] + offset[1]])
+                all_sym.append(sym)
+
+    all_pos = np.array(all_pos)
+    all_colors = [ELEMENT_COLORS.get(s, DEFAULT_ELEMENT_COLOR) for s in all_sym]
+    all_radii = [_COVALENT_RADII.get(s, _DEFAULT_RADIUS) for s in all_sym]
+
+    # Draw bonds: connect atoms within sum of covalent radii + tolerance
+    n = len(all_pos)
+    for i in range(n):
+        for j in range(i + 1, n):
+            dist = np.linalg.norm(all_pos[i] - all_pos[j])
+            max_bond = all_radii[i] + all_radii[j] + _BOND_TOLERANCE
+            if dist < max_bond:
+                ax.plot(
+                    [all_pos[i, 0], all_pos[j, 0]],
+                    [all_pos[i, 1], all_pos[j, 1]],
+                    color="black", linewidth=1.5, alpha=0.6, zorder=9,
+                )
+
+    # Scale atom markers relative to image extent
+    extent = max(np.ptp(xarray), 1.0)
+    base_size = 3000 / extent
+
+    sizes = [base_size * (r / _DEFAULT_RADIUS) ** 2 for r in all_radii]
 
     ax.scatter(
-        all_x,
-        all_y,
-        s=scale_factor,
+        all_pos[:, 0],
+        all_pos[:, 1],
+        s=sizes,
         c=all_colors,
         edgecolors="black",
         linewidths=0.5,
