@@ -138,13 +138,28 @@ uvicorn stm_web.app:app --reload
 
 Open http://localhost:8000 to access the upload form.
 
-=== Docker deployment ===
+=== Production deployment (systemd) ===
+
+One-time setup (as root):
+<pre>
+sudo bash systemd/install.sh
+</pre>
+
+This installs a systemd service and a polkit rule so that '''any local user''' can manage it:
+<pre>
+systemctl start stm-sim     # start the service
+systemctl stop stm-sim      # stop
+systemctl restart stm-sim   # rebuild and restart
+systemctl status stm-sim    # check status
+</pre>
+
+The service listens on '''port 80''' and is accessible from the network. TAPE41 conversion is included (<code>plams</code> installed automatically in the Docker image).
+
+=== Docker (manual) ===
 
 <pre>
 docker compose up -d
 </pre>
-
-The service listens on port 8000. TAPE41 conversion is included (<code>plams</code> installed automatically).
 
 == Tests ==
 
