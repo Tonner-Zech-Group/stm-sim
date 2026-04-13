@@ -1,10 +1,10 @@
-/* Allow any local user to start, stop, and restart the stm-sim service.
+/* Allow any logged-in user (including SSH) to manage the stm-sim service.
    Install to: /etc/polkit-1/rules.d/50-stm-sim.rules */
 
 polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
         action.lookup("unit") == "stm-sim.service" &&
-        subject.isActive && subject.local) {
+        subject.user) {
         return polkit.Result.YES;
     }
 });
