@@ -187,8 +187,10 @@ def _real_space_projection(
         Shape of the (tiled) image data.
     cell : array-like, shape (3, 3)
         Unit cell vectors (Angstrom).
-    repeat : (rx, ry)
-        Number of unit-cell repeats used.
+    repeat : (r0, r1)
+        Number of unit-cell repeats.  After the data transpose in
+        :func:`simulate`, ``repeat[0]`` tiles along cell[1] (image rows)
+        and ``repeat[1]`` tiles along cell[0] (image columns).
 
     Returns
     -------
@@ -199,8 +201,7 @@ def _real_space_projection(
     cell = np.asarray(cell)
 
     # 2-D cell vectors scaled by repeats
-    #   cell[0] is the first lattice vector (x), cell[1] the second (y)
-    #   repeat[1] scales cell[0], repeat[0] scales cell[1]
+    #   repeat[1] scales cell[0] (columns/x), repeat[0] scales cell[1] (rows/y)
     cell_x = cell[0, :2] * repeat[1]  # x-direction cell vector
     cell_y = cell[1, :2] * repeat[0]  # y-direction cell vector
 

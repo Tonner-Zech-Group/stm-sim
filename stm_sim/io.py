@@ -64,7 +64,10 @@ def read_cube(path: str | Path) -> CubeData:
 
     # Shift atom positions into grid-relative frame so they align with the
     # volumetric data, which spans [0, cell_length] in each direction.
+    # Then wrap into the unit cell via fractional coordinates.
     atoms.positions -= origin
+    scaled = atoms.get_scaled_positions(wrap=True)
+    atoms.set_scaled_positions(scaled)
 
     # Flip z so index 0 = vacuum (far from surface)
     data = data[:, :, ::-1]

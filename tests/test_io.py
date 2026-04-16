@@ -61,10 +61,10 @@ def test_read_cube_has_origin(ldos_cube_path):
 
 
 def test_read_cube_positions_grid_relative(ldos_cube_path):
-    """After origin correction, atom positions wrapped into cell should
-    fall within [0, cell_length] for x and y."""
+    """After origin subtraction, atom fractional coordinates should be
+    close to [0, 1) (positions in grid-relative frame)."""
     cube = read_cube(ldos_cube_path)
     cell_2d = np.asarray(cube.atoms.cell)[:2, :2]
     frac = np.linalg.solve(cell_2d.T, cube.atoms.positions[:, :2].T).T
-    wrapped = frac % 1.0
-    assert np.all(wrapped >= 0) and np.all(wrapped < 1.0)
+    tol = 1e-12
+    assert np.all(frac >= -tol) and np.all(frac < 1.0 + tol)

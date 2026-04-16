@@ -4,6 +4,7 @@ from pathlib import Path
 
 import matplotlib
 import matplotlib.collections
+import numpy as np
 matplotlib.use("Agg")
 
 from stm_sim.core import STMParams, simulate
@@ -54,9 +55,10 @@ def test_render_constant_height(ldos_cube_path):
 
 
 def test_overlay_atom_count_asymmetric_repeat(ldos_cube_path):
-    """Atom overlay with asymmetric repeat should produce correct count."""
+    """Atom overlay with asymmetric repeat should tile within image extent."""
     cube = read_cube(ldos_cube_path)
     n_atoms = len(cube.atoms)
+    cell = np.asarray(cube.atoms.cell)
     for rep in [(1, 2), (2, 1), (2, 3)]:
         result = simulate(
             cube, STMParams(sigma=1, zoom=1, rho=1e-3, repeat=rep)
@@ -71,4 +73,14 @@ def test_overlay_atom_count_asymmetric_repeat(ldos_cube_path):
         expected = n_atoms * rep[0] * rep[1]
         assert len(offsets) == expected, (
             f"repeat={rep}: expected {expected} atoms, got {len(offsets)}"
+        )
+        # Verify scatter extents match the image extent, not swapped.
+        # Image x-extent = cell[0]*repeat[1], y-extent = cell[1]*repeat[0].
+        img_xmax = np.linalg.norm(cell[0, :2]) * rep[1]
+        img_ymax = np.linalg.norm(cell[1, :2]) * rep[0]
+        assert offsets[:, 0].max() < img_xmax + 0.1, (
+            f"repeat={rep}: atoms exceed x-extent {img_xmax}"
+        )
+        assert offsets[:, 1].max() < img_ymax + 0.1, (
+            f"repeat={rep}: atoms exceed y-extent {img_ymax}"
         )

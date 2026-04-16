@@ -31,5 +31,5 @@ DEFAULT_HEIGHT = 20.0       # constant-height scan height [Angstrom]
 DEFAULT_SIGMA = 3.0         # Gaussian smoothing sigma [grid points]
 DEFAULT_ZOOM = 2            # interpolation zoom factor
 DEFAULT_COLORMAP = "Greys_r"
-DEFAULT_REPEAT = (1, 1)     # unit cell repetition (x, y)
+DEFAULT_REPEAT = (1, 1)     # unit cell repetition (cell[1]/rows, cell[0]/cols)
 DEFAULT_DPI = 300           # output image resolution
