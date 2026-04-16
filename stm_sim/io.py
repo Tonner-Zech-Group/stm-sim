@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 from ase import Atoms
-from ase.io.cube import read_cube_data
+from ase.io import read as ase_read
 
 
 @dataclass
@@ -20,6 +20,9 @@ class CubeData:
         3-D volumetric data array, shape ``(nx, ny, nz)``.
     atoms : Atoms
         ASE Atoms object with cell and positions (Angstrom).
+        Positions are shifted to grid-relative coordinates (origin subtracted).
+    origin : np.ndarray
+        Grid origin in Angstrom, shape ``(3,)``.
     nx, ny, nz : int
         Grid dimensions.
     dx, dy, dz : float
@@ -28,6 +31,7 @@ class CubeData:
 
     data: np.ndarray
     atoms: Atoms
+    origin: np.ndarray
     nx: int
     ny: int
     nz: int
@@ -53,7 +57,14 @@ def read_cube(path: str | Path) -> CubeData:
     CubeData
     """
     path = Path(path)
-    data, atoms = read_cube_data(str(path))
+    dct = ase_read(str(path), format='cube', read_data=True, full_output=True)
+    data = dct['data']
+    atoms = dct['atoms']
+    origin = np.asarray(dct['origin'])  # (3,) in Angstrom
+
+    # Shift atom positions into grid-relative frame so they align with the
+    # volumetric data, which spans [0, cell_length] in each direction.
+    atoms.positions -= origin
 
     # Flip z so index 0 = vacuum (far from surface)
     data = data[:, :, ::-1]
@@ -65,6 +76,7 @@ def read_cube(path: str | Path) -> CubeData:
     return CubeData(
         data=data,
         atoms=atoms,
+        origin=origin,
         nx=nx,
         ny=ny,
         nz=nz,

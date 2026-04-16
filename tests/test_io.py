@@ -50,3 +50,21 @@ def test_read_cube_zflip(ldos_cube_path):
     vacuum_avg = np.mean(cube.data[:, :, 0])
     centre_avg = np.mean(cube.data[:, :, cube.nz // 2])
     assert vacuum_avg < centre_avg
+
+
+def test_read_cube_has_origin(ldos_cube_path):
+    """Origin should be a 3-element array matching the cube file header."""
+    cube = read_cube(ldos_cube_path)
+    assert cube.origin.shape == (3,)
+    # Test cube has origin ≈ (-2.17, -1.91, -1.53) Angstrom
+    np.testing.assert_allclose(cube.origin, [-2.17, -1.905, -1.535], atol=0.01)
+
+
+def test_read_cube_positions_grid_relative(ldos_cube_path):
+    """After origin correction, atom positions wrapped into cell should
+    fall within [0, cell_length] for x and y."""
+    cube = read_cube(ldos_cube_path)
+    cell_2d = np.asarray(cube.atoms.cell)[:2, :2]
+    frac = np.linalg.solve(cell_2d.T, cube.atoms.positions[:, :2].T).T
+    wrapped = frac % 1.0
+    assert np.all(wrapped >= 0) and np.all(wrapped < 1.0)

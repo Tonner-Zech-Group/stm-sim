@@ -138,15 +138,26 @@ _BOND_TOLERANCE = 0.3  # Angstrom tolerance above sum of covalent radii
 
 def _overlay_atoms(ax, atoms, repeat, xarray):
     """Plot atom positions with bonds projected onto the 2-D image plane."""
-    positions = atoms.positions
+    positions = atoms.positions.copy()
     symbols = atoms.get_chemical_symbols()
     cell = np.asarray(atoms.cell)
 
-    # Collect all atom positions across repeats
+    # Wrap atom positions into the unit cell via fractional coordinates.
+    # Positions are already in grid-relative frame (origin subtracted in io.py),
+    # but may still fall outside [0, cell] for centered or shifted structures.
+    cell_2d = cell[:2, :2]
+    if abs(np.linalg.det(cell_2d)) > 1e-10:
+        frac_xy = np.linalg.solve(cell_2d.T, positions[:, :2].T).T
+        frac_xy = frac_xy % 1.0
+        positions[:, :2] = frac_xy @ cell_2d
+
+    # Collect all atom positions across repeats.
+    # After transpose in core.py, the image has repeat[1] tiles along cell[0]
+    # (columns/x) and repeat[0] tiles along cell[1] (rows/y).
     all_pos = []
     all_sym = []
-    for ry in range(repeat[1]):
-        for rx in range(repeat[0]):
+    for ry in range(repeat[0]):
+        for rx in range(repeat[1]):
             offset = rx * cell[0, :2] + ry * cell[1, :2]
             for pos, sym in zip(positions, symbols):
                 all_pos.append([pos[0] + offset[0], pos[1] + offset[1]])

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import matplotlib
+import matplotlib.collections
 matplotlib.use("Agg")
 
 from stm_sim.core import STMParams, simulate
@@ -50,3 +51,24 @@ def test_render_constant_height(ldos_cube_path):
     )
     fig = render(result, atoms=cube.atoms)
     assert fig is not None
+
+
+def test_overlay_atom_count_asymmetric_repeat(ldos_cube_path):
+    """Atom overlay with asymmetric repeat should produce correct count."""
+    cube = read_cube(ldos_cube_path)
+    n_atoms = len(cube.atoms)
+    for rep in [(1, 2), (2, 1), (2, 3)]:
+        result = simulate(
+            cube, STMParams(sigma=1, zoom=1, rho=1e-3, repeat=rep)
+        )
+        fig = render(result, atoms=cube.atoms, repeat=rep)
+        ax = fig.axes[0]
+        # The scatter collection is the last PathCollection on the axes
+        scatters = [c for c in ax.collections
+                    if isinstance(c, matplotlib.collections.PathCollection)]
+        assert len(scatters) > 0, f"No scatter found for repeat={rep}"
+        offsets = scatters[-1].get_offsets()
+        expected = n_atoms * rep[0] * rep[1]
+        assert len(offsets) == expected, (
+            f"repeat={rep}: expected {expected} atoms, got {len(offsets)}"
+        )
