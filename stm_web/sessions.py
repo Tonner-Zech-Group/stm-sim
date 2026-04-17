@@ -97,6 +97,11 @@ class SessionCache:
         if self._tmpdir.exists():
             shutil.rmtree(self._tmpdir, ignore_errors=True)
 
+    def evict(self, key: str) -> None:
+        """Remove a single entry by key."""
+        with self._lock:
+            self._evict(key)
+
     # -- internal --
 
     def _evict(self, key: str) -> None:

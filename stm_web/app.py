@@ -56,7 +56,8 @@ async def index(request: Request):
 @app.post("/simulate", response_class=HTMLResponse)
 async def run_simulation(
     request: Request,
-    cubefile: UploadFile = File(...),
+    cubefile: UploadFile = File(None),
+    session_key: str = Form(""),
     group_number: str = Form(""),
     mode: str = Form("constant_current"),
     rho: float = Form(1e-4),
@@ -69,52 +70,67 @@ async def run_simulation(
     flip: bool = Form(False),
 ):
     """Process an uploaded cube or TAPE41 file and return the STM image."""
-    raw = await cubefile.read()
-    if not raw:
+    raw = b""
+    if cubefile is not None:
+        raw = await cubefile.read()
+    has_file = bool(raw) and bool(getattr(cubefile, "filename", ""))
+
+    # Try to reuse a cached session when no new file is uploaded
+    cube = None
+    key = session_key
+
+    if not has_file and key:
+        cube = cache.get(key)
+
+    if not has_file and cube is None:
         return TEMPLATES.TemplateResponse(
             request, "index.html",
-            context={"error": "No file uploaded.", "has_plams": HAS_PLAMS},
+            context={
+                "error": "No file uploaded and no active session. "
+                         "Please upload a file.",
+                "has_plams": HAS_PLAMS,
+            },
         )
 
-    filename = cubefile.filename or "upload.cube"
-    key = cache.file_hash(raw)
+    if has_file:
+        filename = cubefile.filename or "upload.cube"
+        key = cache.file_hash(raw)
 
-    # Handle TAPE41 files: convert to cube first
-    if _is_tape41(filename):
-        if not HAS_PLAMS:
-            return TEMPLATES.TemplateResponse(
-                request, "index.html",
-                context={
-                    "error": "TAPE41 upload requires plams, which is not installed.",
-                    "has_plams": HAS_PLAMS,
-                },
-            )
-        # Check cache for already-converted cube
-        cube = cache.get(key)
-        if cube is None:
-            with tempfile.TemporaryDirectory(prefix="stm_tape41_") as tmpdir:
-                tape41_path = Path(tmpdir) / "TAPE41"
-                tape41_path.write_bytes(raw)
-                cube_paths = convert_tape41(
-                    tape41_path,
-                    output_dir=tmpdir,
-                    do_centering=centering,
-                    do_flip=flip,
+        # Handle TAPE41 files: convert to cube first
+        if _is_tape41(filename):
+            if not HAS_PLAMS:
+                return TEMPLATES.TemplateResponse(
+                    request, "index.html",
+                    context={
+                        "error": "TAPE41 upload requires plams, which is "
+                                 "not installed.",
+                        "has_plams": HAS_PLAMS,
+                    },
                 )
-                if not cube_paths:
-                    return TEMPLATES.TemplateResponse(
-                        request, "index.html",
-                        context={
-                            "error": "No volume data found in TAPE41.",
-                            "has_plams": HAS_PLAMS,
-                        },
+            cube = cache.get(key)
+            if cube is None:
+                with tempfile.TemporaryDirectory(prefix="stm_tape41_") as tmpdir:
+                    tape41_path = Path(tmpdir) / "TAPE41"
+                    tape41_path.write_bytes(raw)
+                    cube_paths = convert_tape41(
+                        tape41_path,
+                        output_dir=tmpdir,
+                        do_centering=centering,
+                        do_flip=flip,
                     )
-                cube = read_cube(cube_paths[0])
-                # Store in cache using the raw cube file bytes
-                cube_bytes = cube_paths[0].read_bytes()
-                cache.store_cube(key, cube_bytes, "converted.cube")
-    else:
-        cube = cache.store_cube(key, raw, filename)
+                    if not cube_paths:
+                        return TEMPLATES.TemplateResponse(
+                            request, "index.html",
+                            context={
+                                "error": "No volume data found in TAPE41.",
+                                "has_plams": HAS_PLAMS,
+                            },
+                        )
+                    cube = read_cube(cube_paths[0])
+                    cube_bytes = cube_paths[0].read_bytes()
+                    cache.store_cube(key, cube_bytes, "converted.cube")
+        else:
+            cube = cache.store_cube(key, raw, filename)
 
     # Parse repeat string
     try:
@@ -158,6 +174,7 @@ async def run_simulation(
         "index.html",
         context={
             "has_plams": HAS_PLAMS,
+            "session_key": key,
             "image_data": img_b64,
             "title": title,
             "group_number": group_number,
@@ -173,4 +190,17 @@ async def run_simulation(
             "missed": result.missed if mode == "constant_current" else None,
             "grid_info": f"{cube.nx} × {cube.ny} × {cube.nz}",
         },
+    )
+
+
+@app.post("/unload", response_class=HTMLResponse)
+async def unload_session(
+    request: Request,
+    session_key: str = Form(""),
+):
+    """Clear a cached session and return a fresh form."""
+    if session_key:
+        cache.evict(session_key)
+    return TEMPLATES.TemplateResponse(
+        request, "index.html", context={"has_plams": HAS_PLAMS}
     )

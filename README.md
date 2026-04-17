@@ -113,7 +113,7 @@ stm_web/
 
 ## Web interface
 
-A FastAPI-based web app lets students upload cube files **or TAPE41 files** and generate STM images in the browser. TAPE41 files are automatically converted to cube format on upload.
+A FastAPI-based web app lets students upload cube files **or TAPE41 files** and generate STM images in the browser. TAPE41 files are automatically converted to cube format on upload. Uploaded files are cached so that imaging parameters can be adjusted without re-uploading; the session expires after 2 hours of inactivity.
 
 ### Development
 

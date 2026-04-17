@@ -99,6 +99,73 @@ def test_simulate_tape41_upload():
     assert "Group 5" in r.text
 
 
+def test_session_reuse():
+    """After uploading once, the session key lets us re-generate without
+    uploading again."""
+    import re
+
+    with open(CUBE_PATH, "rb") as f:
+        r1 = client.post(
+            "/simulate",
+            files={"cubefile": ("LDOS.cube", f, "application/octet-stream")},
+            data={
+                "mode": "constant_height", "height": "1.0", "rho": "0.001",
+                "repeat": "11", "colormap": "Greys_r", "sigma": "1", "zoom": "1",
+            },
+        )
+    assert r1.status_code == 200
+    assert "data:image/png;base64," in r1.text
+
+    # Extract session key from hidden field
+    m = re.search(r'name="session_key"\s+value="([a-f0-9]+)"', r1.text)
+    assert m, "session_key not found in response"
+    key = m.group(1)
+
+    # Re-submit with different colormap but NO file — should reuse cache
+    r2 = client.post(
+        "/simulate",
+        data={
+            "session_key": key,
+            "mode": "constant_height", "height": "1.0", "rho": "0.001",
+            "repeat": "22", "colormap": "inferno", "sigma": "2", "zoom": "1",
+        },
+    )
+    assert r2.status_code == 200
+    assert "data:image/png;base64," in r2.text
+    assert "inferno" in r2.text or "session_key" in r2.text
+
+
+def test_unload_session():
+    """The /unload endpoint clears the cached session."""
+    import re
+
+    with open(CUBE_PATH, "rb") as f:
+        r1 = client.post(
+            "/simulate",
+            files={"cubefile": ("LDOS.cube", f, "application/octet-stream")},
+            data={
+                "mode": "constant_height", "height": "1.0", "rho": "0.001",
+                "repeat": "11", "colormap": "Greys_r", "sigma": "1", "zoom": "1",
+            },
+        )
+    m = re.search(r'name="session_key"\s+value="([a-f0-9]+)"', r1.text)
+    key = m.group(1)
+
+    # Unload
+    r2 = client.post("/unload", data={"session_key": key})
+    assert r2.status_code == 200
+    assert "session_key" not in r2.text or 'value=""' in r2.text
+
+    # Re-submit with old key should fail (no file, expired session)
+    r3 = client.post(
+        "/simulate",
+        data={"session_key": key, "mode": "constant_height", "height": "1.0",
+              "rho": "0.001", "repeat": "11", "colormap": "Greys_r",
+              "sigma": "1", "zoom": "1"},
+    )
+    assert "No file uploaded" in r3.text
+
+
 def test_simulate_tape41_with_centering():
     with open(TAPE41_PATH, "rb") as f:
         r = client.post(
