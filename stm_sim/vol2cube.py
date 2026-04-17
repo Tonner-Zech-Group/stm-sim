@@ -199,6 +199,7 @@ def convert_tape41(
         for vol_name in vol_names:
             raw = kf.read(key, vol_name)
             data = np.reshape(np.array(raw), (nx, ny, nz), order="F")
+
             out_name = "_".join(vol_name.split(",")) + ".cube"
             out_path = output_dir / out_name
             with open(out_path, "w") as f:

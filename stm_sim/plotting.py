@@ -80,7 +80,12 @@ def render(
             cbar.set_label(r"$z$ [$\AA$]")
 
     if show_atoms and atoms is not None:
-        _overlay_atoms(ax, atoms, repeat, result.xarray)
+        img_extent = (extent[0], extent[1], extent[2], extent[3])
+        _overlay_atoms(ax, atoms, repeat, img_extent)
+
+    # Clip to image extent so periodic images outside don't expand the figure
+    ax.set_xlim(extent[0], extent[1])
+    ax.set_ylim(extent[2], extent[3])
 
     if title:
         ax.set_title(title, fontsize=12, pad=10)
@@ -133,37 +138,49 @@ _COVALENT_RADII = {
     "Si": 1.11, "Ge": 1.20, "Ga": 1.22, "As": 1.19, "Ti": 1.60,
 }
 _DEFAULT_RADIUS = 0.80
-_BOND_TOLERANCE = 0.3  # Angstrom tolerance above sum of covalent radii
+_BOND_TOLERANCE = 0.15  # Angstrom tolerance above sum of covalent radii
 
 
-def _overlay_atoms(ax, atoms, repeat, xarray):
-    """Plot atom positions with bonds projected onto the 2-D image plane."""
-    positions = atoms.positions.copy()
+def _overlay_atoms(ax, atoms, repeat, img_extent):
+    """Plot atom positions with bonds projected onto the 2-D image plane.
+
+    Generates periodic images of all atoms and keeps those within the
+    visible image extent.  This avoids wrapping artefacts when the cube
+    file grid cell differs from the crystal unit cell (e.g. hexagonal
+    crystals on an orthogonal grid).
+    """
+    positions = atoms.positions[:, :2].copy()
     symbols = atoms.get_chemical_symbols()
     cell = np.asarray(atoms.cell)
 
-    # Wrap atom positions into the unit cell via fractional coordinates.
-    # Positions are already in grid-relative frame (origin subtracted in io.py),
-    # but may still fall outside [0, cell] for centered or shifted structures.
-    cell_2d = cell[:2, :2]
-    if abs(np.linalg.det(cell_2d)) > 1e-10:
-        frac_xy = np.linalg.solve(cell_2d.T, positions[:, :2].T).T
-        frac_xy = frac_xy % 1.0
-        positions[:, :2] = frac_xy @ cell_2d
+    x_lo, x_hi, y_lo, y_hi = img_extent
 
-    # Collect all atom positions across repeats.
-    # After transpose in core.py, the image has repeat[1] tiles along cell[0]
-    # (columns/x) and repeat[0] tiles along cell[1] (rows/y).
+    # Generate periodic images that could fall inside the image.
+    # Sweep one extra cell beyond each edge to catch atoms and bonds
+    # that straddle the boundary.
     all_pos = []
     all_sym = []
-    for ry in range(repeat[0]):
-        for rx in range(repeat[1]):
+    for ry in range(-1, repeat[0] + 1):
+        for rx in range(-1, repeat[1] + 1):
             offset = rx * cell[0, :2] + ry * cell[1, :2]
             for pos, sym in zip(positions, symbols):
-                all_pos.append([pos[0] + offset[0], pos[1] + offset[1]])
+                all_pos.append(pos + offset)
                 all_sym.append(sym)
 
     all_pos = np.array(all_pos)
+
+    # Clip to image extent (with padding for atoms/bonds near the edge)
+    pad = max(_DEFAULT_RADIUS, _BOND_TOLERANCE) + 0.5
+    mask = (
+        (all_pos[:, 0] > x_lo - pad) & (all_pos[:, 0] < x_hi + pad) &
+        (all_pos[:, 1] > y_lo - pad) & (all_pos[:, 1] < y_hi + pad)
+    )
+    all_pos = all_pos[mask]
+    all_sym = [s for s, m in zip(all_sym, mask) if m]
+
+    if len(all_pos) == 0:
+        return
+
     all_colors = [ELEMENT_COLORS.get(s, DEFAULT_ELEMENT_COLOR) for s in all_sym]
     all_radii = [_COVALENT_RADII.get(s, _DEFAULT_RADIUS) for s in all_sym]
 
@@ -181,8 +198,8 @@ def _overlay_atoms(ax, atoms, repeat, xarray):
                 )
 
     # Scale atom markers relative to image extent
-    extent = max(np.ptp(xarray), 1.0)
-    base_size = 3000 / extent
+    img_span = max(x_hi - x_lo, 1.0)
+    base_size = 3000 / img_span
 
     sizes = [base_size * (r / _DEFAULT_RADIUS) ** 2 for r in all_radii]
 

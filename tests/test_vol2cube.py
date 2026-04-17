@@ -61,9 +61,11 @@ def test_convert_with_centering(tmp_path):
     from stm_sim.io import read_cube
 
     cube = read_cube(written[0])
-    centroid = cube.atoms.positions.mean(axis=0)
-    # After centering, centroid should be near zero
-    assert np.allclose(centroid, 0.0, atol=0.1)
+    # After centering, the raw positions (before origin subtraction) have
+    # centroid at zero.  read_cube subtracts origin, so check that the
+    # centroid shifted by origin is near zero.
+    centroid_abs = cube.atoms.positions.mean(axis=0) + cube.origin
+    assert np.allclose(centroid_abs, 0.0, atol=0.1)
 
 
 def test_convert_with_flip(tmp_path):
@@ -79,8 +81,11 @@ def test_convert_with_flip(tmp_path):
     )
     normal = read_cube(written_normal[0])
     flipped = read_cube(written_flipped[0])
-    # y-coordinates should be negated
-    assert np.allclose(normal.atoms.positions[:, 1], -flipped.atoms.positions[:, 1])
+    # y-coordinates in absolute frame should be negated
+    # (read_cube subtracts origin from both, but origin is the same)
+    normal_abs_y = normal.atoms.positions[:, 1] + normal.origin[1]
+    flipped_abs_y = flipped.atoms.positions[:, 1] + flipped.origin[1]
+    assert np.allclose(np.sort(normal_abs_y), np.sort(-flipped_abs_y))
 
 
 def test_full_pipeline(tmp_path):

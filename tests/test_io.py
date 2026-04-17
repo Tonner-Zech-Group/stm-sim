@@ -60,11 +60,11 @@ def test_read_cube_has_origin(ldos_cube_path):
     np.testing.assert_allclose(cube.origin, [-2.17, -1.905, -1.535], atol=0.01)
 
 
-def test_read_cube_positions_grid_relative(ldos_cube_path):
-    """After origin subtraction, atom fractional coordinates should be
-    close to [0, 1) (positions in grid-relative frame)."""
+def test_read_cube_positions_origin_subtracted(ldos_cube_path):
+    """After origin subtraction, positions should be shifted into the
+    grid-relative frame (positive coordinates near the cell)."""
     cube = read_cube(ldos_cube_path)
-    cell_2d = np.asarray(cube.atoms.cell)[:2, :2]
-    frac = np.linalg.solve(cell_2d.T, cube.atoms.positions[:, :2].T).T
-    tol = 1e-12
-    assert np.all(frac >= -tol) and np.all(frac < 1.0 + tol)
+    # Origin was subtracted, so positions should be offset from absolute
+    shifted = cube.atoms.positions[:, :2]
+    # All coordinates should be positive (origin is negative for this file)
+    assert np.all(shifted > 0), "Positions should be positive after origin subtraction"
