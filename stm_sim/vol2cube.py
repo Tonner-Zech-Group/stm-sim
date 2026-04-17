@@ -104,7 +104,7 @@ def write_cube(fileobj, atoms: Atoms, data: np.ndarray, origin=None, comment=Non
 
     for i in range(3):
         n = data.shape[i]
-        d = atoms.cell[i] / n
+        d = atoms.cell[i] / n / BOHR_TO_ANG  # convert Angstrom → Bohr
         fileobj.write(f"{n:5d}{d[0]:12.6f}{d[1]:12.6f}{d[2]:12.6f}\n")
 
     for Z, (x, y, z) in zip(atoms.numbers, atoms.positions):
