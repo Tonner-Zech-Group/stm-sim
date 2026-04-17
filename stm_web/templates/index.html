@@ -21,27 +21,24 @@
             <input type="hidden" name="session_key" value="{{ session_key or '' }}">
             <fieldset>
                 <legend>Upload &amp; Identification</legend>
+                {% if session_key %}
+                <div class="field">
+                    <p><strong>Cube file loaded.</strong> Adjust settings below and re-generate.</p>
+                    <button type="submit" formaction="/unload" formmethod="post" class="unload-btn">Upload a different file</button>
+                </div>
+                {% else %}
                 <div class="field">
                     <label for="cubefile">Data file (cube or TAPE41)</label>
-                    <input type="file" id="cubefile" name="cubefile"
-                           {{ '' if session_key else 'required' }}
+                    <input type="file" id="cubefile" name="cubefile" required
                            onchange="onFileSelected(this)">
-                    {% if session_key %}
-                    <small class="hint session-active">Cube file loaded &mdash; adjust settings and re-generate without re-uploading.</small>
-                    {% else %}
                     <small class="hint">Upload a Gaussian .cube file or an AMS TAPE41 file</small>
-                    {% endif %}
                 </div>
+                {% endif %}
                 <div class="field">
                     <label for="group_number">Group number</label>
                     <input type="text" id="group_number" name="group_number"
                            value="{{ group_number or '' }}" placeholder="e.g. 3">
                 </div>
-                {% if session_key %}
-                <div class="field">
-                    <button type="submit" formaction="/unload" formmethod="post" class="unload-btn">Unload cube file</button>
-                </div>
-                {% endif %}
             </fieldset>
 
             <fieldset id="tape41-options" style="display:none">
