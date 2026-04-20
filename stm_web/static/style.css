@@ -126,6 +126,22 @@ button[type="submit"]:hover {
     background: #770000;
 }
 
+.unload-btn {
+    padding: 0.4rem 1rem;
+    background: #fff;
+    color: var(--ul-red);
+    border: 1px solid var(--ul-red);
+    border-radius: 4px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    margin-top: 0.25rem;
+}
+
+.unload-btn:hover {
+    background: var(--ul-red);
+    color: #fff;
+}
+
 .error {
     background: #fde8e8;
     color: #9b1c1c;

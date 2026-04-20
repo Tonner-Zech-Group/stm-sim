@@ -24,7 +24,7 @@
                 {% if session_key %}
                 <div class="field">
                     <p><strong>Cube file loaded.</strong> Adjust settings below and re-generate.</p>
-                    <button type="submit" formaction="/unload" formmethod="post" class="unload-btn">Upload a different file</button>
+                    <button type="button" class="unload-btn" onclick="unloadSession()">Upload a different file</button>
                 </div>
                 {% else %}
                 <div class="field">
@@ -127,6 +127,29 @@
                                step="1" min="1" max="8">
                     </div>
                 </div>
+                <div class="field-row" style="margin-top: 0.5rem;">
+                    <div class="field checkbox-field">
+                        <label>
+                            <input type="checkbox" name="show_atoms" value="true"
+                                   {{ 'checked' if show_atoms|default(true) else '' }}>
+                            Show atoms
+                        </label>
+                    </div>
+                    <div class="field checkbox-field">
+                        <label>
+                            <input type="checkbox" name="show_colorbar" value="true"
+                                   {{ 'checked' if show_colorbar|default(true) else '' }}>
+                            Show colorbar
+                        </label>
+                    </div>
+                    <div class="field checkbox-field">
+                        <label>
+                            <input type="checkbox" name="show_title" value="true"
+                                   {{ 'checked' if show_title|default(true) else '' }}>
+                            Show title
+                        </label>
+                    </div>
+                </div>
             </fieldset>
 
             <button type="submit">Generate STM Image</button>
@@ -173,6 +196,19 @@
             const name = (input.files[0] || {}).name || '';
             const isCube = name.toLowerCase().endsWith('.cube') || name.toLowerCase().endsWith('.cub');
             document.getElementById('tape41-options').style.display = isCube ? 'none' : '';
+        }
+
+        function unloadSession() {
+            var f = document.createElement('form');
+            f.method = 'post';
+            f.action = '/unload';
+            var k = document.createElement('input');
+            k.type = 'hidden';
+            k.name = 'session_key';
+            k.value = document.querySelector('[name=session_key]').value;
+            f.appendChild(k);
+            document.body.appendChild(f);
+            f.submit();
         }
 
         toggleParams();

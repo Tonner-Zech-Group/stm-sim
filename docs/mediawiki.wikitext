@@ -129,6 +129,8 @@ stm_web/
 
 A FastAPI-based web app lets students upload cube files '''or TAPE41 files''' and generate STM images in the browser. TAPE41 files are automatically converted to cube format on upload. Uploaded files are cached so that imaging parameters can be adjusted without re-uploading; the session expires after 2 hours of inactivity.
 
+The Display Options panel includes toggles for '''Show atoms''', '''Show colorbar''', and '''Show title'''. Unchecking all three produces a clean image suitable for VR visualisation or further processing. Pressing '''Enter''' in any input field submits the form (generates the image).
+
 === Development ===
 
 <pre>

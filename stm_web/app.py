@@ -68,6 +68,9 @@ async def run_simulation(
     zoom: int = Form(2),
     centering: bool = Form(False),
     flip: bool = Form(False),
+    show_atoms: bool = Form(False),
+    show_colorbar: bool = Form(False),
+    show_title: bool = Form(False),
 ):
     """Process an uploaded cube or TAPE41 file and return the STM image."""
     raw = b""
@@ -162,10 +165,11 @@ async def run_simulation(
 
     img_bytes = render_to_bytes(
         result,
-        atoms=cube.atoms,
+        atoms=cube.atoms if show_atoms else None,
         repeat=rep,
         colormap=colormap,
-        title=title,
+        title=title if show_title else None,
+        show_colorbar=show_colorbar,
     )
     img_b64 = base64.b64encode(img_bytes).decode()
 
@@ -187,6 +191,9 @@ async def run_simulation(
             "zoom": zoom,
             "centering": centering,
             "flip": flip,
+            "show_atoms": show_atoms,
+            "show_colorbar": show_colorbar,
+            "show_title": show_title,
             "missed": result.missed if mode == "constant_current" else None,
             "grid_info": f"{cube.nx} × {cube.ny} × {cube.nz}",
         },
