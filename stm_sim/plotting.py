@@ -155,13 +155,14 @@ def _overlay_atoms(ax, atoms, repeat, extent):
     draw onto the same Axes.
 
     The supercell is padded by one unit in each direction beyond the
-    requested ``repeat`` and then shifted so the central
-    ``repeat[0] × repeat[1]`` block lines up with the STM image. The
-    padding lets ``ase.neighborlist`` produce bonds across the
-    visible edges — without it, e.g. a graphene 2×2 plot loses every
-    bond at the seam between tiles. Atoms outside the visible extent
-    are drawn but clipped by ``ax.set_xlim`` / ``ax.set_ylim`` in
-    :func:`render`.
+    requested ``repeat`` so ``ase.neighborlist`` finds bonds across
+    the visible edges — without that, e.g. a graphene 2×2 plot loses
+    every bond at the seam between tiles. We then drop atoms whose
+    projected position lies well outside the STM image extent, so
+    AtomsPlotter only issues scatter / bond calls for atoms that can
+    actually contribute to the visible picture (one ``ax.scatter``
+    per atom would otherwise scale linearly with the padded supercell
+    size, which gets expensive for large repeats).
     """
     pad = 1
     tile_x = int(repeat[1]) + 2 * pad
@@ -175,6 +176,22 @@ def _overlay_atoms(ax, atoms, repeat, extent):
     cell_y = np.array(atoms.cell[1])
     tiled.translate(-pad * (cell_x + cell_y))
 
+    # Crop to atoms within the visible extent plus a margin large
+    # enough that a bond from an in-view atom to an out-of-view atom
+    # still has both endpoints in the cropped set. Twice the maximum
+    # AtomsPlotter cutoff (covalent_radii max ~1.65 Å * bond_cutoff=1)
+    # is a safe margin.
+    margin = 3.5
+    x_lo, x_hi, y_lo, y_hi = extent
+    pos = tiled.get_positions()
+    keep = (
+        (pos[:, 0] >= x_lo - margin) & (pos[:, 0] <= x_hi + margin)
+        & (pos[:, 1] >= y_lo - margin) & (pos[:, 1] <= y_hi + margin)
+    )
+    visible = tiled[keep]
+    if len(visible) == 0:
+        return
+
     # Scale atoms and bond lines with the image extent so they stay
     # readable across different cell sizes — same heuristic the previous
     # hand-rolled overlay used (~3000 / image span for atom size).
@@ -183,7 +200,7 @@ def _overlay_atoms(ax, atoms, repeat, extent):
     bondlinewidth = max(10.0 / img_span, 0.5)
 
     plotter = atoms_plotter(
-        atoms=tiled,
+        atoms=visible,
         dimension="2D",
         colorbonds=True,
         draw_outline=True,

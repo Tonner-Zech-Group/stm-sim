@@ -71,13 +71,14 @@
                 <legend>Imaging Mode</legend>
                 <div class="field">
                     <label for="mode">Mode</label>
+                    {% set selected_mode = mode if mode in ('constant_current', 'constant_height') else 'constant_height' %}
                     <select id="mode" name="mode" onchange="toggleParams()">
                         <option value="constant_current"
-                            {{ 'selected' if mode == 'constant_current' else '' }}>
+                            {{ 'selected' if selected_mode == 'constant_current' else '' }}>
                             Constant Current
                         </option>
                         <option value="constant_height"
-                            {{ 'selected' if mode != 'constant_current' else '' }}>
+                            {{ 'selected' if selected_mode == 'constant_height' else '' }}>
                             Constant Height
                         </option>
                     </select>

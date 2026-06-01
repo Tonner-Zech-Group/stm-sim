@@ -74,9 +74,11 @@ def test_axes_have_angstrom_labels(ldos_cube_path):
 
 
 def test_overlay_atoms_present(ldos_cube_path):
-    """Atom overlay should produce one scatter handle per atom in the
-    tiled supercell handed to AtomsPlotter (one ``ax.scatter`` call
-    per atom in ``plot_atoms_2D``)."""
+    """Atom overlay should plot at least one point per atom in the
+    tiled supercell handed to the overlay backend. We count total
+    scatter *offsets* (plotted points) rather than scatter *handles*
+    so the test doesn't depend on whether the backend draws one
+    PathCollection per atom or batches them together."""
     cube = read_cube(ldos_cube_path)
     for rep in [(1, 1), (1, 2), (2, 1), (2, 2)]:
         result = simulate(
@@ -86,10 +88,11 @@ def test_overlay_atoms_present(ldos_cube_path):
         ax = fig.axes[0]
         scatters = [c for c in ax.collections
                     if isinstance(c, matplotlib.collections.PathCollection)]
+        total_points = sum(len(s.get_offsets()) for s in scatters)
         expected_atoms = len(cube.atoms) * rep[0] * rep[1]
-        assert len(scatters) >= expected_atoms, (
-            f"repeat={rep}: expected >= {expected_atoms} scatter handles, "
-            f"got {len(scatters)}"
+        assert total_points >= expected_atoms, (
+            f"repeat={rep}: expected >= {expected_atoms} plotted atoms, "
+            f"got {total_points}"
         )
 
 
