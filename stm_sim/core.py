@@ -10,6 +10,7 @@ from scipy import ndimage
 from .defaults import (
     DEFAULT_COLORMAP,
     DEFAULT_HEIGHT,
+    DEFAULT_MODE,
     DEFAULT_REPEAT,
     DEFAULT_RHO,
     DEFAULT_SIGMA,
@@ -51,7 +52,7 @@ class STMResult:
 class STMParams:
     """Parameters controlling the STM simulation."""
 
-    mode: str = "constant_current"
+    mode: str = DEFAULT_MODE
     rho: float = DEFAULT_RHO
     height: float = DEFAULT_HEIGHT
     repeat: tuple[int, int] = DEFAULT_REPEAT

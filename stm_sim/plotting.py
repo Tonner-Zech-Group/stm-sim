@@ -1,4 +1,11 @@
-"""Headless STM image rendering (Agg backend, no GUI dependencies)."""
+"""Headless STM image rendering (Agg backend, no GUI dependencies).
+
+Atom and bond overlay is delegated to the AtomsPlotter package
+(``AtomsPlotter.atoms_plotter``), which owns covalent radii, element
+colours, gradient bonds and outlines. This module is responsible only
+for the STM image itself, axis decoration in Angstrom, and stitching
+AtomsPlotter onto the same matplotlib Axes.
+"""
 
 from __future__ import annotations
 
@@ -8,10 +15,13 @@ from pathlib import Path
 import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
+from ase.build import make_supercell
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
+from AtomsPlotter.atoms_plotter import atoms_plotter
+
 from .core import STMResult
-from .defaults import DEFAULT_DPI, ELEMENT_COLORS, DEFAULT_ELEMENT_COLOR
+from .defaults import DEFAULT_DPI
 
 matplotlib.use("Agg")
 
@@ -36,7 +46,8 @@ def render(
     atoms : ase.Atoms, optional
         Atoms to overlay on the image.  If *None*, atom overlay is skipped.
     repeat : (int, int)
-        Repeat factors used (for positioning atom overlay).
+        Repeat factors used (for tiling the atom overlay to match the
+        STM image).
     colormap : str
         Matplotlib colormap name.
     show_colorbar : bool
@@ -54,7 +65,9 @@ def render(
     """
     fig, ax = plt.subplots(figsize=(6, 6))
     ax.set_aspect("equal")
-    ax.axis("off")
+    ax.set_xlabel(r"$x$ [$\mathrm{\AA}$]")
+    ax.set_ylabel(r"$y$ [$\mathrm{\AA}$]")
+    ax.tick_params(direction="out")
 
     extent = [
         result.xarray.min(), result.xarray.max(),
@@ -77,11 +90,10 @@ def render(
             cbar.set_label(r"$\rho$ [a.u.]")
         else:
             cbar = fig.colorbar(mesh, cax=cax, format="%.1f")
-            cbar.set_label(r"$z$ [$\AA$]")
+            cbar.set_label(r"$z$ [$\mathrm{\AA}$]")
 
     if show_atoms and atoms is not None:
-        img_extent = (extent[0], extent[1], extent[2], extent[3])
-        _overlay_atoms(ax, atoms, repeat, img_extent)
+        _overlay_atoms(ax, atoms, repeat, extent)
 
     # Clip to image extent so periodic images outside don't expand the figure
     ax.set_xlim(extent[0], extent[1])
@@ -128,88 +140,58 @@ def render_to_bytes(
 
 
 # ---------------------------------------------------------------------------
-# Atom overlay
+# Atom overlay (delegated to AtomsPlotter)
 # ---------------------------------------------------------------------------
 
 
-_COVALENT_RADII = {
-    "H": 0.31, "C": 0.76, "N": 0.71, "O": 0.66, "F": 0.57,
-    "P": 1.07, "S": 1.05, "Cl": 1.02, "Br": 1.20, "I": 1.39,
-    "Si": 1.11, "Ge": 1.20, "Ga": 1.22, "As": 1.19, "Ti": 1.60,
-}
-_DEFAULT_RADIUS = 0.80
-_BOND_TOLERANCE = 0.15  # Angstrom tolerance above sum of covalent radii
+def _overlay_atoms(ax, atoms, repeat, extent):
+    """Overlay atoms + bonds using :class:`AtomsPlotter.atoms_plotter`.
 
+    AtomsPlotter does bond detection via ``ase.neighborlist`` against
+    the supercell we hand it, draws gradient colour bonds, and applies
+    a black outline to atoms and bonds. It owns its own covalent radii
+    and colour dictionary (Au included since 0.3.2), so we just hand
+    it a tiled :class:`ase.Atoms` matching the STM image and let it
+    draw onto the same Axes.
 
-def _overlay_atoms(ax, atoms, repeat, img_extent):
-    """Plot atom positions with bonds projected onto the 2-D image plane.
-
-    Generates periodic images of all atoms and keeps those within the
-    visible image extent.  This avoids wrapping artefacts when the cube
-    file grid cell differs from the crystal unit cell (e.g. hexagonal
-    crystals on an orthogonal grid).
+    The supercell is padded by one unit in each direction beyond the
+    requested ``repeat`` and then shifted so the central
+    ``repeat[0] × repeat[1]`` block lines up with the STM image. The
+    padding lets ``ase.neighborlist`` produce bonds across the
+    visible edges — without it, e.g. a graphene 2×2 plot loses every
+    bond at the seam between tiles. Atoms outside the visible extent
+    are drawn but clipped by ``ax.set_xlim`` / ``ax.set_ylim`` in
+    :func:`render`.
     """
-    positions = atoms.positions[:, :2].copy()
-    symbols = atoms.get_chemical_symbols()
-    cell = np.asarray(atoms.cell)
+    pad = 1
+    tile_x = int(repeat[1]) + 2 * pad
+    tile_y = int(repeat[0]) + 2 * pad
+    tiled = make_supercell(atoms, np.diag([tile_x, tile_y, 1]))
 
-    x_lo, x_hi, y_lo, y_hi = img_extent
+    # Shift the padded supercell so the central repeat[0] x repeat[1]
+    # block coincides with the STM image (which starts at the origin
+    # of the original cell).
+    cell_x = np.array(atoms.cell[0])
+    cell_y = np.array(atoms.cell[1])
+    tiled.translate(-pad * (cell_x + cell_y))
 
-    # Generate periodic images that could fall inside the image.
-    # Sweep one extra cell beyond each edge to catch atoms and bonds
-    # that straddle the boundary.
-    all_pos = []
-    all_sym = []
-    for ry in range(-1, repeat[0] + 1):
-        for rx in range(-1, repeat[1] + 1):
-            offset = rx * cell[0, :2] + ry * cell[1, :2]
-            for pos, sym in zip(positions, symbols):
-                all_pos.append(pos + offset)
-                all_sym.append(sym)
+    # Scale atoms and bond lines with the image extent so they stay
+    # readable across different cell sizes — same heuristic the previous
+    # hand-rolled overlay used (~3000 / image span for atom size).
+    img_span = max(extent[1] - extent[0], 1.0)
+    atom_scale = 3000.0 / img_span
+    bondlinewidth = max(10.0 / img_span, 0.5)
 
-    all_pos = np.array(all_pos)
-
-    # Clip to image extent (with padding for atoms/bonds near the edge)
-    pad = max(_DEFAULT_RADIUS, _BOND_TOLERANCE) + 0.5
-    mask = (
-        (all_pos[:, 0] > x_lo - pad) & (all_pos[:, 0] < x_hi + pad) &
-        (all_pos[:, 1] > y_lo - pad) & (all_pos[:, 1] < y_hi + pad)
+    plotter = atoms_plotter(
+        atoms=tiled,
+        dimension="2D",
+        colorbonds=True,
+        draw_outline=True,
+        show=False,
+        show_unit_cell=False,
+        constraints=False,
+        scale=atom_scale,
+        bondlinewidth=bondlinewidth,
     )
-    all_pos = all_pos[mask]
-    all_sym = [s for s, m in zip(all_sym, mask) if m]
-
-    if len(all_pos) == 0:
-        return
-
-    all_colors = [ELEMENT_COLORS.get(s, DEFAULT_ELEMENT_COLOR) for s in all_sym]
-    all_radii = [_COVALENT_RADII.get(s, _DEFAULT_RADIUS) for s in all_sym]
-
-    # Draw bonds: connect atoms within sum of covalent radii + tolerance
-    n = len(all_pos)
-    for i in range(n):
-        for j in range(i + 1, n):
-            dist = np.linalg.norm(all_pos[i] - all_pos[j])
-            max_bond = all_radii[i] + all_radii[j] + _BOND_TOLERANCE
-            if dist < max_bond:
-                ax.plot(
-                    [all_pos[i, 0], all_pos[j, 0]],
-                    [all_pos[i, 1], all_pos[j, 1]],
-                    color="black", linewidth=1.5, alpha=0.6, zorder=9,
-                )
-
-    # Scale atom markers relative to image extent
-    img_span = max(x_hi - x_lo, 1.0)
-    base_size = 3000 / img_span
-
-    sizes = [base_size * (r / _DEFAULT_RADIUS) ** 2 for r in all_radii]
-
-    ax.scatter(
-        all_pos[:, 0],
-        all_pos[:, 1],
-        s=sizes,
-        c=all_colors,
-        edgecolors="black",
-        linewidths=0.5,
-        zorder=10,
-        alpha=0.7,
-    )
+    plotter.ax = ax
+    plotter.plot_atoms_2D()

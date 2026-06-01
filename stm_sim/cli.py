@@ -19,9 +19,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "-m",
         "--mode",
-        default="constant_current",
+        default="constant_height",
         choices=["constant_current", "constant_height"],
-        help="Imaging mode (default: constant_current)",
+        help="Imaging mode (default: constant_height)",
     )
     parser.add_argument(
         "--rho",
@@ -52,8 +52,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--sigma",
         type=float,
-        default=3.0,
-        help="Gaussian smoothing sigma in grid points (default: 3)",
+        default=0.0,
+        help="Gaussian smoothing sigma in grid points (default: 0, no smoothing)",
     )
     parser.add_argument(
         "-z",

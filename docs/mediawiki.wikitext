@@ -82,7 +82,7 @@ Requires <code>plams</code> (automatically included in the Docker image). Reads 
 |-
 | <code>cubefile</code> || (required) || Path to Gaussian .cube file
 |-
-| <code>-m, --mode</code> || constant_current || constant_current or constant_height
+| <code>-m, --mode</code> || constant_height || constant_current or constant_height
 |-
 | <code>--rho</code> || 1e-4 || Density threshold (constant-current)
 |-
@@ -92,7 +92,7 @@ Requires <code>plams</code> (automatically included in the Docker image). Reads 
 |-
 | <code>-c, --colormap</code> || Greys_r || Matplotlib colormap name
 |-
-| <code>--sigma</code> || 3 || Gaussian smoothing sigma (grid points)
+| <code>--sigma</code> || 0 || Gaussian smoothing sigma in grid points (0 = no smoothing)
 |-
 | <code>-z, --zoom</code> || 2 || Interpolation zoom factor
 |-
@@ -112,10 +112,10 @@ Requires <code>plams</code> (automatically included in the Docker image). Reads 
 <pre>
 stm_sim/
     __init__.py     # Version
-    defaults.py     # Colour dictionaries, default parameters
+    defaults.py     # Default parameters
     io.py           # Cube file reader (ASE)
     core.py         # STM simulation (constant-current, constant-height, projection)
-    plotting.py     # Headless image rendering (Agg backend)
+    plotting.py     # Headless image rendering (atom overlay via AtomsPlotter)
     cli.py          # Command-line interface
     vol2cube.py     # AMS TAPE41 → cube converter (optional, requires scm.plams)
 stm_web/
@@ -130,6 +130,8 @@ stm_web/
 A FastAPI-based web app lets students upload cube files '''or TAPE41 files''' and generate STM images in the browser. TAPE41 files are automatically converted to cube format on upload. Uploaded files are cached so that imaging parameters can be adjusted without re-uploading; the session expires after 2 hours of inactivity.
 
 The Display Options panel includes toggles for '''Show atoms''', '''Show colorbar''', and '''Show title'''. Unchecking all three produces a clean image suitable for VR visualisation or further processing. Pressing '''Enter''' in any input field submits the form (generates the image).
+
+The STM image carries <code>x [Å]</code> / <code>y [Å]</code> axes so structures with different cell sizes are visibly distinguishable. The atom + bond overlay is rendered by the [https://github.com/Tonner-Zech-Group/AtomsPlotter AtomsPlotter] package (<code>atoms_plotter.plot_atoms_2D</code> with <code>colorbonds=True</code>, <code>draw_outline=True</code>) — gradient colour bonds, per-element atom colours including Au, and a thin black outline on atoms and bonds. The default image is '''constant-height with σ=0''' so what you see is the raw electron density.
 
 === Development ===
 
