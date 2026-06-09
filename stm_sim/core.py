@@ -280,10 +280,15 @@ def _convolve_sphere(cube: CubeData, radius: float) -> CubeData:
     finite spherical STM tip in the Tersoff-Hamann approximation.
 
     Returns a new :class:`CubeData` with the smoothed ``data`` and all
-    other fields shared with the input. If ``radius`` rounds down to a
-    1×1×1 kernel along any axis (rare but possible for very coarse
-    grids), the kernel collapses to a single point and the data is
-    returned unchanged.
+    other fields shared with the input.
+
+    Short-circuits (returns the input unchanged) when ``radius <= 0`` or
+    when the sphere fits inside a single voxel along every axis (kernel
+    shape ``(1, 1, 1)``). If the sphere is wider than the voxel along
+    some axes but narrower than the voxel along others, the kernel is
+    effectively lower-dimensional along the collapsed axes — the
+    convolution still runs and acts as a sphere within the surviving
+    axes; that is the best the grid resolution supports.
     """
     if radius <= 0:
         return cube
