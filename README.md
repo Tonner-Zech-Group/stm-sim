@@ -11,6 +11,10 @@ Part of the PThC3 (BSc 6th semester) Praktikum at Universitat Leipzig.
 - **Constant current**: finds the z-height where electron density equals a threshold -- produces a topographic map
 - **Constant height**: slices the density at a fixed height -- produces a current map
 
+The 3D LDOS is convolved with a sphere of physical radius `--radius` (default **1.4 Å**) before projection -- the Tersoff-Hamann model of a finite STM tip. Set `--radius 0` to disable smoothing.
+
+On read, atoms are centred along the z-direction of the cell so that there is vacuum above **and** below the slab; the cube data is rolled by the same number of grid points along z, keeping the LDOS aligned with the atoms. The shift is rounded to the nearest grid point so no resampling is introduced.
+
 ## Installation
 
 ```bash
@@ -85,7 +89,7 @@ Requires `plams` (automatically included in the Docker image). The converter rea
 | `-H, --height` | `20` | Scan height in Angstrom (constant-height) |
 | `-r, --repeat` | `11` | Unit cell repeats as two digits, e.g. `22` |
 | `-c, --colormap` | `Greys_r` | Matplotlib colormap name |
-| `--sigma` | `0` | Gaussian smoothing sigma in grid points (0 = no smoothing) |
+| `--radius` | `1.4` | STM tip sphere radius in Å (3D ball convolution of the LDOS before projection; `0` = no smoothing) |
 | `-z, --zoom` | `2` | Interpolation zoom factor |
 | `--zcut` | `0` | Height cutoff (Angstrom) |
 | `-o, --output` | `<stem>_stm.png` | Output file path |
@@ -117,7 +121,7 @@ A FastAPI-based web app lets students upload cube files **or TAPE41 files** and 
 
 The Display Options panel includes toggles for **Show atoms**, **Show colorbar**, and **Show title**. Unchecking all three produces a clean image suitable for VR visualisation or further processing. Pressing **Enter** in any input field submits the form (generates the image).
 
-The STM image carries `x [Å]` / `y [Å]` axes so structures with different cell sizes are visibly distinguishable. The atom + bond overlay is rendered by the [AtomsPlotter](https://github.com/Tonner-Zech-Group/AtomsPlotter) package (`atoms_plotter.plot_atoms_2D` with `colorbonds=True`, `draw_outline=True`) — gradient colour bonds, per-element atom colours including Au, and a thin black outline on atoms and bonds. The default image is **constant-height with σ=0** so what you see is the raw electron density.
+The STM image carries `x [Å]` / `y [Å]` axes so structures with different cell sizes are visibly distinguishable. The atom + bond overlay is rendered by the [AtomsPlotter](https://github.com/Tonner-Zech-Group/AtomsPlotter) package (`atoms_plotter.plot_atoms_2D` with `colorbonds=True`, `draw_outline=True`) — gradient colour bonds, per-element atom colours including Au, and a thin black outline on atoms and bonds. The default image is **constant-height with a tip-sphere radius of 1.4 Å** (set `radius=0` for the raw electron density).
 
 ### Development
 

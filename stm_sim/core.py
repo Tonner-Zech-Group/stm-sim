@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import ndimage
@@ -11,9 +11,9 @@ from .defaults import (
     DEFAULT_COLORMAP,
     DEFAULT_HEIGHT,
     DEFAULT_MODE,
+    DEFAULT_RADIUS,
     DEFAULT_REPEAT,
     DEFAULT_RHO,
-    DEFAULT_SIGMA,
     DEFAULT_ZOOM,
 )
 from .io import CubeData
@@ -56,7 +56,7 @@ class STMParams:
     rho: float = DEFAULT_RHO
     height: float = DEFAULT_HEIGHT
     repeat: tuple[int, int] = DEFAULT_REPEAT
-    sigma: float = DEFAULT_SIGMA
+    radius: float = DEFAULT_RADIUS
     zoom: int = DEFAULT_ZOOM
     colormap: str = DEFAULT_COLORMAP
     zcut: float = 0.0
@@ -66,6 +66,10 @@ class STMParams:
             raise ValueError(
                 f"Unknown mode {self.mode!r}; "
                 "use 'constant_current' or 'constant_height'"
+            )
+        if self.radius < 0:
+            raise ValueError(
+                f"radius must be non-negative, got {self.radius!r}"
             )
 
 
@@ -86,10 +90,15 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
     if params is None:
         params = STMParams()
 
+    # Sphere convolution on the 3D LDOS — models a finite STM tip of
+    # the given radius. Applied BEFORE projection so the constant-current
+    # / constant-height extraction sees the tip-broadened density.
+    working = _convolve_sphere(cube, params.radius)
+
     if params.mode == "constant_current":
-        imdata, missed = _constant_current(cube, params.rho, params.zcut)
+        imdata, missed = _constant_current(working, params.rho, params.zcut)
     else:
-        imdata, missed = _constant_height(cube, params.height), 0
+        imdata, missed = _constant_height(working, params.height), 0
 
     # Tile to requested repeats (note: repeat order is [y, x] for numpy)
     tile_reps = (params.repeat[1], params.repeat[0])
@@ -103,9 +112,6 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
     xarray, yarray = _real_space_projection(
         imdata.shape, cube.atoms.cell, params.repeat
     )
-
-    # Gaussian smoothing
-    imdata = ndimage.gaussian_filter(imdata, sigma=params.sigma, order=0)
 
     # Interpolation zoom
     imdata = ndimage.zoom(imdata, params.zoom, order=3)
@@ -220,3 +226,71 @@ def _real_space_projection(
     yarray = fx * cell_x[1] + fy * cell_y[1]
 
     return xarray, yarray
+
+
+def _sphere_kernel(
+    radius: float, dx: float, dy: float, dz: float
+) -> np.ndarray:
+    """Build a 3D ball-shaped convolution kernel of physical radius.
+
+    Half-extents per axis are ``floor(radius/d_axis)`` grid points, so
+    grid points whose centre is inside the sphere of physical radius
+    ``radius`` (Å) contribute. The kernel is normalised to unit sum so
+    the convolution preserves the local mean (isotropic moving average
+    over the spherical neighbourhood).
+
+    Parameters
+    ----------
+    radius : float
+        Physical sphere radius in Angstrom.
+    dx, dy, dz : float
+        Grid spacings in Angstrom per grid point.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(2*nx+1, 2*ny+1, 2*nz+1)`` float array; outside-the-sphere
+        entries are zero, inside entries sum to 1.
+    """
+    # Half-extents along each axis: largest integer k with k*d <= radius.
+    # The small epsilon keeps the boundary ring (k*d == radius) inside the
+    # sphere when the ratio is an exact integer but rounds down in floats
+    # (e.g. radius=1.4, d=0.1 evaluates to 13.999... instead of 14.0).
+    eps = 1e-9
+    nx = int(np.floor(radius / dx + eps))
+    ny = int(np.floor(radius / dy + eps))
+    nz = int(np.floor(radius / dz + eps))
+    ii = np.arange(-nx, nx + 1) * dx
+    jj = np.arange(-ny, ny + 1) * dy
+    kk = np.arange(-nz, nz + 1) * dz
+    II, JJ, KK = np.meshgrid(ii, jj, kk, indexing="ij")
+    inside = (II ** 2 + JJ ** 2 + KK ** 2) <= radius ** 2
+    kernel = inside.astype(float)
+    total = kernel.sum()
+    if total > 0:
+        kernel /= total
+    return kernel
+
+
+def _convolve_sphere(cube: CubeData, radius: float) -> CubeData:
+    """Convolve the volumetric LDOS with a sphere of physical radius.
+
+    Replaces the old 2D Gaussian smoothing step. Operating on the full
+    3D dataset before projection is the physically correct model of a
+    finite spherical STM tip in the Tersoff-Hamann approximation.
+
+    Returns a new :class:`CubeData` with the smoothed ``data`` and all
+    other fields shared with the input. If ``radius`` rounds down to a
+    1×1×1 kernel along any axis (rare but possible for very coarse
+    grids), the kernel collapses to a single point and the data is
+    returned unchanged.
+    """
+    if radius <= 0:
+        return cube
+    kernel = _sphere_kernel(radius, cube.dx, cube.dy, cube.dz)
+    if kernel.size <= 1:
+        return cube
+    # mode='wrap' is correct in xy (the slab is periodic) and acceptable
+    # in z when the slab is centered with vacuum > radius on both sides.
+    smoothed = ndimage.convolve(cube.data, kernel, mode="wrap")
+    return replace(cube, data=smoothed)

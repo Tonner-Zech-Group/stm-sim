@@ -70,12 +70,28 @@ def read_cube(path: str | Path) -> CubeData:
     # by generating explicit periodic images.
     atoms.positions -= origin
 
-    # Flip z so index 0 = vacuum (far from surface)
-    data = data[:, :, ::-1]
-
+    # --- Z-centering -----------------------------------------------------
+    # Shift the slab so the atom z-range sits at the centre of the cell
+    # (equal vacuum above and below). The volumetric data is rolled by
+    # the same integer number of grid points along axis 2 so the LDOS
+    # stays co-registered with the atoms. Rounding the shift to a whole
+    # grid point keeps atom translation (Å) and data roll (grid points)
+    # in lock-step without sub-grid resampling.
     cell = atoms.cell
     cell_lengths = [np.linalg.norm(vec) for vec in cell]
     nx, ny, nz = data.shape
+    dz = cell_lengths[2] / nz
+    if len(atoms) > 0 and dz > 0:
+        z = atoms.positions[:, 2]
+        target = cell_lengths[2] / 2.0
+        midpoint = 0.5 * (float(z.min()) + float(z.max()))
+        n_shift = int(round((target - midpoint) / dz))
+        if n_shift != 0:
+            atoms.positions[:, 2] += n_shift * dz
+            data = np.roll(data, n_shift, axis=2)
+
+    # Flip z so index 0 = vacuum (far from surface)
+    data = data[:, :, ::-1]
 
     return CubeData(
         data=data,
@@ -86,5 +102,5 @@ def read_cube(path: str | Path) -> CubeData:
         nz=nz,
         dx=cell_lengths[0] / nx,
         dy=cell_lengths[1] / ny,
-        dz=cell_lengths[2] / nz,
+        dz=dz,
     )

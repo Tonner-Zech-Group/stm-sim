@@ -50,10 +50,12 @@ def main(argv: list[str] | None = None) -> None:
         help="Matplotlib colormap (default: Greys_r)",
     )
     parser.add_argument(
-        "--sigma",
+        "--radius",
         type=float,
-        default=0.0,
-        help="Gaussian smoothing sigma in grid points (default: 0, no smoothing)",
+        default=1.4,
+        help="STM tip sphere radius in Angstrom; "
+        "the 3D LDOS is convolved with a ball of this radius before "
+        "projection (default: 1.4; 0 = no smoothing)",
     )
     parser.add_argument(
         "-z",
@@ -115,7 +117,7 @@ def main(argv: list[str] | None = None) -> None:
         rho=args.rho,
         height=args.height,
         repeat=repeat,
-        sigma=args.sigma,
+        radius=args.radius,
         zoom=args.zoom,
         colormap=args.colormap,
         zcut=args.zcut,

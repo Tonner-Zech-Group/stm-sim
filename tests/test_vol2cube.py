@@ -97,7 +97,7 @@ def test_full_pipeline(tmp_path):
     from stm_sim.io import read_cube
 
     cube = read_cube(written[0])
-    result = simulate(cube, STMParams(mode="constant_height", height=0.5, sigma=1, zoom=1))
+    result = simulate(cube, STMParams(mode="constant_height", height=0.5, radius=0, zoom=1))
     img = render_to_bytes(result, atoms=cube.atoms)
     assert img[:4] == b"\x89PNG"
     assert len(img) > 1000

@@ -68,3 +68,27 @@ def test_read_cube_positions_origin_subtracted(ldos_cube_path):
     shifted = cube.atoms.positions[:, :2]
     # All coordinates should be positive (origin is negative for this file)
     assert np.all(shifted > 0), "Positions should be positive after origin subtraction"
+
+
+def test_read_cube_z_centered(ldos_cube_path):
+    """`read_cube` centres the atom z-range at cell_z / 2 within one
+    grid step (the shift is rounded to a whole `dz`)."""
+    cube = read_cube(ldos_cube_path)
+    cell_z = cube.dz * cube.nz
+    z = cube.atoms.positions[:, 2]
+    midpoint = 0.5 * (float(z.min()) + float(z.max()))
+    # Rounding to nearest grid point bounds the residual by dz/2.
+    assert abs(midpoint - cell_z / 2) <= cube.dz / 2 + 1e-9, (
+        f"Atom z-midpoint {midpoint:.3f} not centred at {cell_z / 2:.3f} "
+        f"within {cube.dz / 2:.3f}"
+    )
+
+
+def test_read_cube_centering_preserves_density_total(ldos_cube_path):
+    """Rolling the data along z is a permutation — total LDOS is invariant."""
+    import ase.io
+    raw = ase.io.read(str(ldos_cube_path), format="cube",
+                      read_data=True, full_output=True)
+    raw_total = float(np.asarray(raw["data"]).sum())
+    cube = read_cube(ldos_cube_path)
+    assert np.isclose(float(cube.data.sum()), raw_total, rtol=1e-10)

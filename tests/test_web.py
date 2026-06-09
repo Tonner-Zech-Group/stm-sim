@@ -37,7 +37,7 @@ def test_simulate_constant_current():
                 "height": "20",
                 "repeat": "11",
                 "colormap": "Greys_r",
-                "sigma": "1",
+                "radius": "0",
                 "zoom": "1",
             },
         )
@@ -58,7 +58,7 @@ def test_simulate_constant_height():
                 "height": "1.0",
                 "repeat": "11",
                 "colormap": "afmhot",
-                "sigma": "1",
+                "radius": "0",
                 "zoom": "1",
             },
         )
@@ -71,7 +71,7 @@ def test_simulate_empty_upload():
         "/simulate",
         files={"cubefile": ("empty.cube", b"", "application/octet-stream")},
         data={"mode": "constant_current", "rho": "0.001", "height": "20",
-              "repeat": "11", "colormap": "Greys_r", "sigma": "1", "zoom": "1"},
+              "repeat": "11", "colormap": "Greys_r", "radius": "0", "zoom": "1"},
     )
     assert r.status_code == 200
     assert "No file uploaded" in r.text
@@ -90,7 +90,7 @@ def test_simulate_tape41_upload():
                 "height": "0.5",
                 "repeat": "11",
                 "colormap": "Greys_r",
-                "sigma": "1",
+                "radius": "0",
                 "zoom": "1",
             },
         )
@@ -110,7 +110,7 @@ def test_session_reuse():
             files={"cubefile": ("LDOS.cube", f, "application/octet-stream")},
             data={
                 "mode": "constant_height", "height": "1.0", "rho": "0.001",
-                "repeat": "11", "colormap": "Greys_r", "sigma": "1", "zoom": "1",
+                "repeat": "11", "colormap": "Greys_r", "radius": "0", "zoom": "1",
             },
         )
     assert r1.status_code == 200
@@ -127,7 +127,7 @@ def test_session_reuse():
         data={
             "session_key": key,
             "mode": "constant_height", "height": "1.0", "rho": "0.001",
-            "repeat": "22", "colormap": "inferno", "sigma": "2", "zoom": "1",
+            "repeat": "22", "colormap": "inferno", "radius": "0", "zoom": "1",
         },
     )
     assert r2.status_code == 200
@@ -145,7 +145,7 @@ def test_unload_session():
             files={"cubefile": ("LDOS.cube", f, "application/octet-stream")},
             data={
                 "mode": "constant_height", "height": "1.0", "rho": "0.001",
-                "repeat": "11", "colormap": "Greys_r", "sigma": "1", "zoom": "1",
+                "repeat": "11", "colormap": "Greys_r", "radius": "0", "zoom": "1",
             },
         )
     m = re.search(r'name="session_key"\s+value="([a-f0-9]+)"', r1.text)
@@ -161,7 +161,7 @@ def test_unload_session():
         "/simulate",
         data={"session_key": key, "mode": "constant_height", "height": "1.0",
               "rho": "0.001", "repeat": "11", "colormap": "Greys_r",
-              "sigma": "1", "zoom": "1"},
+              "radius": "0", "zoom": "1"},
     )
     assert "No file uploaded" in r3.text
 
@@ -178,7 +178,7 @@ def test_simulate_tape41_with_centering():
                 "rho": "0.001",
                 "repeat": "11",
                 "colormap": "Greys_r",
-                "sigma": "1",
+                "radius": "0",
                 "zoom": "1",
                 "centering": "true",
             },

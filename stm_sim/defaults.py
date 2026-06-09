@@ -8,7 +8,7 @@ to the AtomsPlotter package — which owns its own colour dictionary.
 DEFAULT_MODE = "constant_height"  # imaging mode
 DEFAULT_RHO = 1e-4          # constant-current density threshold [a.u.]
 DEFAULT_HEIGHT = 20.0       # constant-height scan height [Angstrom]
-DEFAULT_SIGMA = 0.0         # Gaussian smoothing sigma [grid points]
+DEFAULT_RADIUS = 1.4        # STM tip sphere convolution radius [Angstrom]
 DEFAULT_ZOOM = 2            # interpolation zoom factor
 DEFAULT_COLORMAP = "Greys_r"
 DEFAULT_REPEAT = (1, 1)     # unit cell repetition (cell[1]/rows, cell[0]/cols)

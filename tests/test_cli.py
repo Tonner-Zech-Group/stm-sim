@@ -11,7 +11,7 @@ def test_cli_basic(ldos_cube_path, tmp_path):
         str(ldos_cube_path),
         "-m", "constant_current",
         "--rho", "0.001",
-        "--sigma", "1",
+        "--radius", "0",
         "-z", "1",
         "-o", str(outfile),
     ])
@@ -25,7 +25,7 @@ def test_cli_constant_height(ldos_cube_path, tmp_path):
         str(ldos_cube_path),
         "-m", "constant_height",
         "-H", "1.0",
-        "--sigma", "1",
+        "--radius", "0",
         "-z", "1",
         "-o", str(outfile),
     ])
@@ -37,7 +37,7 @@ def test_cli_repeat(ldos_cube_path, tmp_path):
     main([
         str(ldos_cube_path),
         "-r", "22",
-        "--sigma", "1",
+        "--radius", "0",
         "-z", "1",
         "--rho", "0.001",
         "-o", str(outfile),

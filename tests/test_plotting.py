@@ -14,7 +14,7 @@ from stm_sim.plotting import render, render_to_bytes, save_png
 
 def test_render_returns_figure(ldos_cube_path):
     cube = read_cube(ldos_cube_path)
-    result = simulate(cube, STMParams(sigma=1, zoom=1, rho=1e-3))
+    result = simulate(cube, STMParams(radius=0, zoom=1, rho=1e-3))
     fig = render(result, atoms=cube.atoms)
     assert fig is not None
     assert len(fig.axes) >= 1
@@ -22,7 +22,7 @@ def test_render_returns_figure(ldos_cube_path):
 
 def test_render_to_bytes(ldos_cube_path):
     cube = read_cube(ldos_cube_path)
-    result = simulate(cube, STMParams(sigma=1, zoom=1, rho=1e-3))
+    result = simulate(cube, STMParams(radius=0, zoom=1, rho=1e-3))
     data = render_to_bytes(result, atoms=cube.atoms)
     # PNG magic bytes
     assert data[:4] == b"\x89PNG"
@@ -31,7 +31,7 @@ def test_render_to_bytes(ldos_cube_path):
 
 def test_save_png(ldos_cube_path, tmp_path):
     cube = read_cube(ldos_cube_path)
-    result = simulate(cube, STMParams(sigma=1, zoom=1, rho=1e-3))
+    result = simulate(cube, STMParams(radius=0, zoom=1, rho=1e-3))
     outfile = tmp_path / "test_stm.png"
     save_png(result, outfile, atoms=cube.atoms, dpi=72)
     assert outfile.exists()
@@ -40,7 +40,7 @@ def test_save_png(ldos_cube_path, tmp_path):
 
 def test_render_without_atoms(ldos_cube_path):
     cube = read_cube(ldos_cube_path)
-    result = simulate(cube, STMParams(sigma=1, zoom=1, rho=1e-3))
+    result = simulate(cube, STMParams(radius=0, zoom=1, rho=1e-3))
     fig = render(result, show_atoms=False)
     assert fig is not None
 
@@ -48,7 +48,7 @@ def test_render_without_atoms(ldos_cube_path):
 def test_render_constant_height(ldos_cube_path):
     cube = read_cube(ldos_cube_path)
     result = simulate(
-        cube, STMParams(mode="constant_height", height=1.0, sigma=1, zoom=1)
+        cube, STMParams(mode="constant_height", height=1.0, radius=0, zoom=1)
     )
     fig = render(result, atoms=cube.atoms)
     assert fig is not None
@@ -58,7 +58,7 @@ def test_axes_have_angstrom_labels(ldos_cube_path):
     """The STM image axes should be labelled in Angstrom so cells of
     different sizes are visibly distinguishable."""
     cube = read_cube(ldos_cube_path)
-    result = simulate(cube, STMParams(sigma=1, zoom=1, rho=1e-3))
+    result = simulate(cube, STMParams(radius=0, zoom=1, rho=1e-3))
     fig = render(result, atoms=cube.atoms)
     ax = fig.axes[0]
 
@@ -82,7 +82,7 @@ def test_overlay_atoms_present(ldos_cube_path):
     cube = read_cube(ldos_cube_path)
     for rep in [(1, 1), (1, 2), (2, 1), (2, 2)]:
         result = simulate(
-            cube, STMParams(sigma=1, zoom=1, rho=1e-3, repeat=rep)
+            cube, STMParams(radius=0, zoom=1, rho=1e-3, repeat=rep)
         )
         fig = render(result, atoms=cube.atoms, repeat=rep)
         ax = fig.axes[0]
@@ -106,7 +106,7 @@ def test_overlay_bond_lengths(ldos_cube_path):
     """
     cube = read_cube(ldos_cube_path)
     result = simulate(
-        cube, STMParams(mode="constant_height", height=1.0, sigma=1, zoom=1)
+        cube, STMParams(mode="constant_height", height=1.0, radius=0, zoom=1)
     )
     fig = render(result, atoms=cube.atoms, repeat=(2, 2))
     ax = fig.axes[0]
