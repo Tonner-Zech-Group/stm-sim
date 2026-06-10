@@ -65,6 +65,7 @@ async def run_simulation(
     repeat: str = Form("11"),
     colormap: str = Form("Greys_r"),
     radius: float = Form(1.4),
+    convolve_3d: bool = Form(False),
     zoom: int = Form(2),
     centering: bool = Form(False),
     flip: bool = Form(False),
@@ -147,6 +148,7 @@ async def run_simulation(
         height=height,
         repeat=rep,
         radius=radius,
+        convolve_3d=convolve_3d,
         zoom=zoom,
         colormap=colormap,
     )
@@ -188,6 +190,7 @@ async def run_simulation(
             "repeat": repeat,
             "colormap": colormap,
             "radius": radius,
+            "convolve_3d": convolve_3d,
             "zoom": zoom,
             "centering": centering,
             "flip": flip,

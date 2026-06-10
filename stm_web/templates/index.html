@@ -120,6 +120,11 @@
                         <input type="number" id="radius" name="radius"
                                value="{{ radius if radius is defined else 1.4 }}"
                                step="0.1" min="0">
+                        <label class="checkbox-inline" style="font-weight: normal; margin-top: 0.25rem;">
+                            <input type="checkbox" name="convolve_3d" value="true"
+                                   {{ 'checked' if convolve_3d else '' }}>
+                            3D sphere (slower)
+                        </label>
                     </div>
                     <div class="field">
                         <label for="zoom">Zoom</label>

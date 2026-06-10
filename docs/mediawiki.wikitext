@@ -11,7 +11,7 @@ Part of the PThC3 (BSc 6th semester) Praktikum at Universitat Leipzig.
 * '''Constant current''': finds the z-height where electron density equals a threshold — produces a topographic map
 * '''Constant height''': slices the density at a fixed height — produces a current map
 
-The 3D LDOS is convolved with a sphere of physical radius <code>--radius</code> (default '''1.4 Å''') before projection — the Tersoff-Hamann model of a finite STM tip. Set <code>--radius 0</code> to disable smoothing.
+By default the projected image is convolved with a 2D disk of physical radius <code>--radius</code> (default '''1.4 Å''') — a fast tip-broadening model that sits where the old Gaussian smoothing used to. For a physically more accurate (but slower) tip model, add <code>--convolve-3d</code> to instead convolve the volumetric LDOS with a 3D sphere ''before'' projection. Set <code>--radius 0</code> to disable smoothing entirely.
 
 On read, atoms are centred along the z-direction of the cell so that there is vacuum above '''and''' below the slab; the cube data is rolled by the same number of grid points along z, keeping the LDOS aligned with the atoms. The shift is rounded to the nearest grid point so no resampling is introduced.
 
@@ -96,7 +96,9 @@ Requires <code>plams</code> (automatically included in the Docker image). Reads 
 |-
 | <code>-c, --colormap</code> || Greys_r || Matplotlib colormap name
 |-
-| <code>--radius</code> || 1.4 || STM tip sphere radius in Å (3D ball convolution of the LDOS before projection; <code>0</code> = no smoothing)
+| <code>--radius</code> || 1.4 || STM tip radius in Å (2D disk convolution of the projected image by default; <code>0</code> = no smoothing)
+|-
+| <code>--convolve-3d</code> || || Use a 3D sphere convolution of the volumetric LDOS ''before'' projection instead of the default 2D disk — physically the correct tip model, but slow
 |-
 | <code>-z, --zoom</code> || 2 || Interpolation zoom factor
 |-
@@ -135,7 +137,7 @@ A FastAPI-based web app lets students upload cube files '''or TAPE41 files''' an
 
 The Display Options panel includes toggles for '''Show atoms''', '''Show colorbar''', and '''Show title'''. Unchecking all three produces a clean image suitable for VR visualisation or further processing. Pressing '''Enter''' in any input field submits the form (generates the image).
 
-The STM image carries <code>x [Å]</code> / <code>y [Å]</code> axes so structures with different cell sizes are visibly distinguishable. The atom + bond overlay is rendered by the [https://github.com/Tonner-Zech-Group/AtomsPlotter AtomsPlotter] package (<code>atoms_plotter.plot_atoms_2D</code> with <code>colorbonds=True</code>, <code>draw_outline=True</code>) — gradient colour bonds, per-element atom colours including Au, and a thin black outline on atoms and bonds. The default image is '''constant-height with a tip-sphere radius of 1.4 Å''' (set <code>radius=0</code> for the raw electron density).
+The STM image carries <code>x [Å]</code> / <code>y [Å]</code> axes so structures with different cell sizes are visibly distinguishable. The atom + bond overlay is rendered by the [https://github.com/Tonner-Zech-Group/AtomsPlotter AtomsPlotter] package (<code>atoms_plotter.plot_atoms_2D</code> with <code>colorbonds=True</code>, <code>draw_outline=True</code>) — gradient colour bonds, per-element atom colours including Au, and a thin black outline on atoms and bonds. The default image is '''constant-height with a 2D disk smoothing of radius 1.4 Å''' (set <code>radius=0</code> for the raw electron density; check '''3D sphere (slower)''' under the radius field for the physically correct tip model).
 
 === Development ===
 

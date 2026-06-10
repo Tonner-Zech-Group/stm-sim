@@ -6,6 +6,7 @@ import pytest
 from stm_sim.core import (
     STMParams,
     _convolve_sphere,
+    _disk_kernel,
     _real_space_projection,
     _sphere_kernel,
     simulate,
@@ -108,6 +109,10 @@ class TestSTMParams:
         # Hendrik's spec: default tip radius is 1.4 Å
         assert STMParams().radius == 1.4
 
+    def test_default_convolve_3d_is_false(self):
+        # 2D disk is the default; 3D sphere is opt-in.
+        assert STMParams().convolve_3d is False
+
 
 class TestSphereKernel:
     def test_unit_sum(self):
@@ -157,3 +162,66 @@ class TestSphereConvolution:
         cube = read_cube(ldos_cube_path)
         smoothed = _convolve_sphere(cube, radius=1.4)
         assert np.isclose(smoothed.data.sum(), cube.data.sum(), rtol=1e-10)
+
+
+class TestDiskKernel:
+    def test_unit_sum(self):
+        kernel = _disk_kernel(1.4, 0.1, 0.1)
+        assert np.isclose(kernel.sum(), 1.0)
+
+    def test_isotropic_grid_is_symmetric(self):
+        kernel = _disk_kernel(1.4, 0.1, 0.1)
+        assert kernel.shape[0] == kernel.shape[1]
+        # 90° rotation symmetry on an isotropic grid
+        assert np.array_equal(kernel, kernel.T)
+
+    def test_radius_drives_shape(self):
+        """Half-extent per axis equals floor(radius/d_axis + eps)."""
+        kernel = _disk_kernel(1.4, 0.5, 0.1)
+        # n0 = floor(1.4/0.5) = 2 -> 5
+        # n1 = floor(1.4/0.1 + eps) = 14 -> 29
+        assert kernel.shape == (5, 29)
+
+    def test_center_is_inside(self):
+        kernel = _disk_kernel(1.4, 0.1, 0.1)
+        c0, c1 = (s // 2 for s in kernel.shape)
+        assert kernel[c0, c1] > 0
+
+
+class TestSimulateDispatch:
+    """The convolve_3d flag selects between the two smoothing paths."""
+
+    def test_default_runs_2d_path(self, ldos_cube_path):
+        from stm_sim.io import read_cube
+        cube = read_cube(ldos_cube_path)
+        result = simulate(cube, STMParams(radius=1.4, zoom=1, rho=1e-3,
+                                          mode="constant_height", height=1.0))
+        # Smoke check: shape correct, no NaNs.
+        assert result.imdata.shape == (cube.ny, cube.nx)
+        assert not np.any(np.isnan(result.imdata))
+
+    def test_3d_path_differs_from_2d(self, ldos_cube_path):
+        """Switching to the 3D sphere must produce a measurably different
+        image — proves the flag actually routes to the other code path."""
+        from stm_sim.io import read_cube
+        cube = read_cube(ldos_cube_path)
+        common = dict(radius=1.4, zoom=1, rho=1e-3,
+                      mode="constant_height", height=1.0)
+        r2d = simulate(cube, STMParams(convolve_3d=False, **common))
+        r3d = simulate(cube, STMParams(convolve_3d=True, **common))
+        assert r2d.imdata.shape == r3d.imdata.shape
+        assert not np.allclose(r2d.imdata, r3d.imdata), (
+            "2D and 3D paths produced identical images — the flag may be "
+            "ignored or both paths collapsed to the same operation."
+        )
+
+    def test_radius_zero_skips_smoothing(self, ldos_cube_path):
+        """radius=0 should bypass the disk convolution in the 2D path."""
+        from stm_sim.io import read_cube
+        cube = read_cube(ldos_cube_path)
+        r_zero = simulate(cube, STMParams(radius=0.0, zoom=1, rho=1e-3,
+                                          mode="constant_height", height=1.0))
+        r_small = simulate(cube, STMParams(radius=1.4, zoom=1, rho=1e-3,
+                                           mode="constant_height", height=1.0))
+        # With smoothing on, image should differ from the raw slice.
+        assert not np.allclose(r_zero.imdata, r_small.imdata)

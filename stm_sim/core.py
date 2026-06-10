@@ -57,6 +57,7 @@ class STMParams:
     height: float = DEFAULT_HEIGHT
     repeat: tuple[int, int] = DEFAULT_REPEAT
     radius: float = DEFAULT_RADIUS
+    convolve_3d: bool = False
     zoom: int = DEFAULT_ZOOM
     colormap: str = DEFAULT_COLORMAP
     zcut: float = 0.0
@@ -90,10 +91,15 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
     if params is None:
         params = STMParams()
 
-    # Sphere convolution on the 3D LDOS — models a finite STM tip of
-    # the given radius. Applied BEFORE projection so the constant-current
-    # / constant-height extraction sees the tip-broadened density.
-    working = _convolve_sphere(cube, params.radius)
+    # Optional 3D sphere convolution on the LDOS — physically the
+    # correct finite-tip model, but cubic in the kernel half-extent and
+    # often too heavy for interactive use. Default is the 2D disk
+    # applied to the projected image (further down), which matches the
+    # placement of the old Gaussian smoothing.
+    if params.convolve_3d:
+        working = _convolve_sphere(cube, params.radius)
+    else:
+        working = cube
 
     if params.mode == "constant_current":
         imdata, missed = _constant_current(working, params.rho, params.zcut)
@@ -112,6 +118,15 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
     xarray, yarray = _real_space_projection(
         imdata.shape, cube.atoms.cell, params.repeat
     )
+
+    # 2D disk smoothing on the projected image (default path). Skipped
+    # when the 3D sphere already smoothed the LDOS, or when radius=0.
+    # `imdata` is in matplotlib orientation: axis 0 = y (spacing dy),
+    # axis 1 = x (spacing dx).
+    if not params.convolve_3d and params.radius > 0:
+        kernel2d = _disk_kernel(params.radius, cube.dy, cube.dx)
+        if kernel2d.size > 1:
+            imdata = ndimage.convolve(imdata, kernel2d, mode="wrap")
 
     # Interpolation zoom
     imdata = ndimage.zoom(imdata, params.zoom, order=3)
@@ -265,6 +280,44 @@ def _sphere_kernel(
     kk = np.arange(-nz, nz + 1) * dz
     II, JJ, KK = np.meshgrid(ii, jj, kk, indexing="ij")
     inside = (II ** 2 + JJ ** 2 + KK ** 2) <= radius ** 2
+    kernel = inside.astype(float)
+    total = kernel.sum()
+    if total > 0:
+        kernel /= total
+    return kernel
+
+
+def _disk_kernel(
+    radius: float, d0: float, d1: float
+) -> np.ndarray:
+    """Build a 2D disk-shaped convolution kernel of physical radius.
+
+    Half-extents per axis are ``floor(radius/d_axis + eps)`` grid
+    points. The kernel is normalised to unit sum so the convolution
+    preserves the local mean (isotropic moving average over the disk).
+
+    Parameters
+    ----------
+    radius : float
+        Physical disk radius in Angstrom.
+    d0, d1 : float
+        Grid spacings in Angstrom per grid point along axis 0 and 1
+        of the array the kernel will convolve. For an ``imdata`` in
+        matplotlib orientation ``(y, x)``, pass ``cube.dy, cube.dx``.
+
+    Returns
+    -------
+    np.ndarray
+        Shape ``(2*n0+1, 2*n1+1)`` float array; outside-the-disk entries
+        are zero, inside entries sum to 1.
+    """
+    eps = 1e-9
+    n0 = int(np.floor(radius / d0 + eps))
+    n1 = int(np.floor(radius / d1 + eps))
+    ii = np.arange(-n0, n0 + 1) * d0
+    jj = np.arange(-n1, n1 + 1) * d1
+    II, JJ = np.meshgrid(ii, jj, indexing="ij")
+    inside = (II ** 2 + JJ ** 2) <= radius ** 2
     kernel = inside.astype(float)
     total = kernel.sum()
     if total > 0:

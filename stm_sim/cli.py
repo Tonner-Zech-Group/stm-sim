@@ -53,9 +53,18 @@ def main(argv: list[str] | None = None) -> None:
         "--radius",
         type=float,
         default=1.4,
-        help="STM tip sphere radius in Angstrom; "
-        "the 3D LDOS is convolved with a ball of this radius before "
-        "projection (default: 1.4; 0 = no smoothing)",
+        help="STM tip radius in Angstrom; the projected image is "
+        "convolved with a 2D disk of this radius (default: 1.4; "
+        "0 = no smoothing). Combine with --convolve-3d to instead "
+        "convolve the volumetric LDOS with a 3D sphere before "
+        "projection (physically more accurate, but slow).",
+    )
+    parser.add_argument(
+        "--convolve-3d",
+        action="store_true",
+        help="Use a 3D sphere convolution of the volumetric LDOS "
+        "before projection instead of the default 2D disk on the "
+        "projected image. Slow but physically the correct tip model.",
     )
     parser.add_argument(
         "-z",
@@ -118,6 +127,7 @@ def main(argv: list[str] | None = None) -> None:
         height=args.height,
         repeat=repeat,
         radius=args.radius,
+        convolve_3d=args.convolve_3d,
         zoom=args.zoom,
         colormap=args.colormap,
         zcut=args.zcut,
