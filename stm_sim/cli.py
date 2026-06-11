@@ -52,9 +52,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--radius",
         type=float,
-        default=1.4,
+        default=0.7,
         help="STM tip radius in Angstrom; the projected image is "
-        "convolved with a 2D disk of this radius (default: 1.4; "
+        "convolved with a 2D disk of this radius (default: 0.7; "
         "0 = no smoothing). Combine with --convolve-3d to instead "
         "convolve the volumetric LDOS with a 3D sphere before "
         "projection (physically more accurate, but slow).",
@@ -70,8 +70,8 @@ def main(argv: list[str] | None = None) -> None:
         "-z",
         "--zoom",
         type=int,
-        default=2,
-        help="Interpolation zoom factor (default: 2)",
+        default=1,
+        help="Interpolation zoom factor (default: 1)",
     )
     parser.add_argument(
         "--zcut",

@@ -106,8 +106,8 @@ class TestSTMParams:
             STMParams(radius=-0.1)
 
     def test_default_radius(self):
-        # Hendrik's spec: default tip radius is 1.4 Å
-        assert STMParams().radius == 1.4
+        # Hendrik's spec: default tip radius is 0.7 Å
+        assert STMParams().radius == 0.7
 
     def test_default_convolve_3d_is_false(self):
         # 2D disk is the default; 3D sphere is opt-in.
