@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from stm_sim.vol2cube import HAS_PLAMS
 from stm_web.app import app, cache
 
 client = TestClient(app)
@@ -77,6 +78,7 @@ def test_simulate_empty_upload():
     assert "No file uploaded" in r.text
 
 
+@pytest.mark.skipif(not HAS_PLAMS, reason="plams not installed")
 def test_simulate_tape41_upload():
     """Upload a TAPE41 file and verify it gets converted and rendered."""
     with open(TAPE41_PATH, "rb") as f:
@@ -166,6 +168,7 @@ def test_unload_session():
     assert "No file uploaded" in r3.text
 
 
+@pytest.mark.skipif(not HAS_PLAMS, reason="plams not installed")
 def test_simulate_tape41_with_centering():
     with open(TAPE41_PATH, "rb") as f:
         r = client.post(
