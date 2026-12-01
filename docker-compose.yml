@@ -1,6 +1,0 @@
-services:
-  stm-sim:
-    build: .
-    ports:
-      - "80:8000"
-    restart: unless-stopped

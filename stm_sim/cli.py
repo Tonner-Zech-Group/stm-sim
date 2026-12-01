@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .defaults import DEFAULT_MODE, DEFAULT_COLORMAP
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -15,19 +16,27 @@ def main(argv: list[str] | None = None) -> None:
         description="Generate simulated STM images from DFT cube files "
         "(Tersoff-Hamann approximation).",
     )
-    parser.add_argument("cubefile", type=str, help="Path to a Gaussian .cube file")
+    parser.add_argument("cubefile", type=str,
+                        help="Path to a Gaussian .cube or VASP PARCHG/CHGCAR file")
+    parser.add_argument(
+        "--format", choices=["auto", "cube", "parchg"], default="auto",
+        help="Input volumetric format (default: auto-detect from filename: "
+             "PARCHG/CHGCAR/CHG or .vasp -> parchg, else cube)",
+    )
     parser.add_argument(
         "-m",
         "--mode",
-        default="constant_height",
+        default=DEFAULT_MODE,
         choices=["constant_current", "constant_height"],
-        help="Imaging mode (default: constant_height)",
+        help="Imaging mode (default: constant_current)",
     )
     parser.add_argument(
         "--rho",
         type=float,
-        default=1e-4,
-        help="Density threshold for constant-current mode (default: 1e-4)",
+        default=None,
+        help="Constant-current density iso-surface (default: AUTO — the dynaSTM "
+             "geometric-mean iso from the tunnelling shell above the surface; "
+             "pass a value to override).",
     )
     parser.add_argument(
         "-H",
@@ -44,27 +53,44 @@ def main(argv: list[str] | None = None) -> None:
         help="Unit cell repetitions as two digits, e.g. '22' for 2x2 (default: 11)",
     )
     parser.add_argument(
+        "--overlay-repeat",
+        type=str,
+        default=None,
+        help="Repeat for the ATOM OVERLAY only (two digits, e.g. '11'); lets the "
+             "density tile more than the atoms — e.g. --repeat 21 --overlay-repeat 11 "
+             "draws the surface twice in x but atoms on the left cell only "
+             "(default: same as --repeat).",
+    )
+    parser.add_argument(
         "-c",
         "--colormap",
-        default="Greys_r",
-        help="Matplotlib colormap (default: Greys_r)",
+        default=DEFAULT_COLORMAP,
+        help="Matplotlib colormap (default: afmhot)",
     )
     parser.add_argument(
         "--radius",
         type=float,
-        default=0.7,
-        help="STM tip radius in Angstrom; the projected image is "
-        "convolved with a 2D disk of this radius (default: 0.7; "
-        "0 = no smoothing). Combine with --convolve-3d to instead "
-        "convolve the volumetric LDOS with a 3D sphere before "
-        "projection (physically more accurate, but slow).",
+        default=1.4,
+        help="STM tip radius in Angstrom (default: 1.4; 0 = point tip). "
+        "Handled per Tersoff-Hamann: the probe point shifts by the "
+        "radius with a uniform current gain — no convolution.",
     )
     parser.add_argument(
-        "--convolve-3d",
-        action="store_true",
-        help="Use a 3D sphere convolution of the volumetric LDOS "
-        "before projection instead of the default 2D disk on the "
-        "projected image. Slow but physically the correct tip model.",
+        "--kappa",
+        type=float,
+        default=None,
+        help="Vacuum decay constant in 1/Angstrom for the finite tip "
+        "(default: estimated from the cube's density profile).",
+    )
+    parser.add_argument(
+        "--tip-orbital",
+        choices=("s", "pz", "px", "py", "dz2", "dxz", "dyz", "dxy", "dx2y2"),
+        default="s",
+        help="Tip orbital character per Chen's derivative rule. "
+        "z-character ('s', 'pz', 'dz2'): progressively sharper lateral "
+        "contrast. Lateral character ('px', 'py', 'dxy', 'dxz', 'dyz', "
+        "'dx2y2'): images lateral gradients — dark over locally flat "
+        "regions (expect missed pixels there in constant-current mode).",
     )
     parser.add_argument(
         "-z",
@@ -92,6 +118,22 @@ def main(argv: list[str] | None = None) -> None:
         help="Do not overlay atom positions",
     )
     parser.add_argument(
+        "--atom-scale",
+        type=float,
+        default=0.35,
+        help="Overlay atom size as a fraction of the covalent radius "
+             "(default: 0.35; smaller = smaller atoms)",
+    )
+    parser.add_argument(
+        "--overlay-depth",
+        default=None,
+        help="Hide bottom slab layers in the atom overlay: 'auto' cuts at the largest "
+             "inter-layer z-gap in the substrate's top ~8 Å (adsorbate + top substrate "
+             "only, layer count follows the data); 'auto:N' always keeps exactly the top "
+             "N substrate layers regardless of gap size; a number keeps atoms within that "
+             "many Å of the topmost atom; omit to show all layers.",
+    )
+    parser.add_argument(
         "--no-colorbar",
         action="store_true",
         help="Do not show the colour bar",
@@ -110,7 +152,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # Lazy imports so --help is fast
     from .core import STMParams, simulate
-    from .io import read_cube
+    from .io import read_volumetric
     from .plotting import save_png
 
     cubepath = Path(args.cubefile)
@@ -119,27 +161,35 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(1)
 
     repeat = (int(args.repeat[0]), int(args.repeat[1]))
+    overlay_repeat = ((int(args.overlay_repeat[0]), int(args.overlay_repeat[1]))
+                      if args.overlay_repeat else None)
 
-    cube = read_cube(cubepath)
-    params = STMParams(
-        mode=args.mode,
-        rho=args.rho,
-        height=args.height,
-        repeat=repeat,
-        radius=args.radius,
-        convolve_3d=args.convolve_3d,
-        zoom=args.zoom,
-        colormap=args.colormap,
-        zcut=args.zcut,
-    )
-
-    print(f"Reading {cubepath.name} ... grid {cube.nx}x{cube.ny}x{cube.nz}")
-    result = simulate(cube, params)
-
-    if params.mode == "constant_current" and result.missed > 0:
-        print(
-            f"Warning: {result.missed} grid points did not reach rho={params.rho:.1e}"
+    cube = read_volumetric(cubepath, args.format)
+    print(f"Reading {cubepath.name} ... grid {cube.nx}x{cube.ny}x{cube.nz}",
+          flush=True)
+    try:
+        params = STMParams(
+            mode=args.mode,
+            rho=args.rho,
+            height=args.height,
+            repeat=repeat,
+            radius=args.radius,
+            kappa=args.kappa,
+            tip_orbital=args.tip_orbital,
+            zoom=args.zoom,
+            colormap=args.colormap,
+            zcut=args.zcut,
         )
+        result = simulate(cube, params)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    if params.mode == "constant_current":
+        auto = " (auto)" if params.rho is None else ""
+        print(f"Constant-current iso rho = {result.parameter:.2e}{auto}")
+        if result.missed > 0:
+            print(f"Warning: {result.missed} grid points did not reach that rho")
 
     outpath = Path(args.output) if args.output else cubepath.with_name(
         cubepath.stem + "_stm.png"
@@ -150,9 +200,21 @@ def main(argv: list[str] | None = None) -> None:
         outpath,
         atoms=cube.atoms,
         repeat=repeat,
+        overlay_repeat=overlay_repeat,
         colormap=args.colormap,
         show_colorbar=not args.no_colorbar,
         show_atoms=not args.no_atoms,
+        atom_scale=args.atom_scale,
+        overlay_depth=_parse_overlay_depth(args.overlay_depth),
         dpi=args.dpi,
     )
     print(f"Saved: {outpath}")
+
+
+def _parse_overlay_depth(val):
+    """CLI --overlay-depth -> None | 'auto' | 'auto:N' | float."""
+    if val is None:
+        return None
+    if str(val).lower().split(":")[0] == "auto":
+        return str(val).lower()
+    return float(val)

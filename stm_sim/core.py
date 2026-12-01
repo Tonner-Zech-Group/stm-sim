@@ -1,8 +1,31 @@
-"""Core STM simulation: constant-current, constant-height, and real-space projection."""
+"""Core STM simulation: constant-current, constant-height, real-space projection.
+
+Pure Tersoff-Hamann.  The tunneling current is proportional to the sample
+LDOS at the tip's center of curvature:
+
+    I  ∝  e^{2κR} · ρ(tip center)
+
+so a finite tip radius R shifts the probe point R farther from the surface
+and multiplies the current by a uniform gain — nothing is convolved. (The
+full Tersoff-Hamann prefactor also carries an R² tip-size factor; it is
+deliberately omitted here since R is fixed across any given comparison and
+including it would break the invariant below without changing image shape.)
+Constant current: the tip center follows the iso-surface of ρ·e^{−2κR};
+the reported (apex) height is that surface minus R.  Constant height: the
+signal is e^{2κR}·ρ evaluated R farther from the surface.  Lateral
+resolution loss emerges naturally because iso-surfaces farther from the
+surface are smoother.  With radius=0 both modes reduce to the ideal
+point-tip expressions.  For a field that decays with a single, uniform κ
+everywhere, the iso-shift and apex-shift cancel exactly, so constant-current
+height is independent of R (see test_separable_field_unchanged_by_radius).
+
+The vacuum decay constant κ is estimated from the cube itself unless
+supplied (STMParams.kappa).
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from scipy import ndimage
@@ -13,7 +36,7 @@ from .defaults import (
     DEFAULT_MODE,
     DEFAULT_RADIUS,
     DEFAULT_REPEAT,
-    DEFAULT_RHO,
+    DEFAULT_TIP_ORBITAL,
     DEFAULT_ZOOM,
 )
 from .io import CubeData
@@ -38,6 +61,12 @@ class STMResult:
     missed : int
         Number of grid points where the isosurface was not found
         (constant-current only).
+    kappa : float or None
+        Vacuum decay constant (1/Angstrom) used for the finite tip;
+        None for a point tip (radius=0).
+    tip_gain : float
+        Uniform Tersoff-Hamann current gain exp(2*kappa*radius)
+        (1.0 for a point tip).
     """
 
     imdata: np.ndarray
@@ -46,21 +75,37 @@ class STMResult:
     mode: str
     parameter: float
     missed: int = 0
+    kappa: float | None = None
+    tip_gain: float = 1.0
 
 
 @dataclass
 class STMParams:
-    """Parameters controlling the STM simulation."""
+    """Parameters controlling the STM simulation.
+
+    radius
+        Tip radius in Angstrom, handled analytically per Tersoff-Hamann.
+        0 = ideal point tip.
+    kappa
+        Vacuum decay constant in 1/Angstrom.  None -> estimated from the
+        cube's plane-averaged density profile (only needed when radius > 0).
+    missed_as_nan
+        Constant-current pixels where the isosurface is not found become
+        NaN instead of the zmax sentinel, so they cannot silently enter
+        downstream statistics.
+    """
 
     mode: str = DEFAULT_MODE
-    rho: float = DEFAULT_RHO
+    rho: float | None = None      # None -> dynaSTM auto iso (cube.auto_rho)
     height: float = DEFAULT_HEIGHT
     repeat: tuple[int, int] = DEFAULT_REPEAT
     radius: float = DEFAULT_RADIUS
-    convolve_3d: bool = False
+    kappa: float | None = None
+    tip_orbital: str = DEFAULT_TIP_ORBITAL
     zoom: int = DEFAULT_ZOOM
     colormap: str = DEFAULT_COLORMAP
     zcut: float = 0.0
+    missed_as_nan: bool = False
 
     def __post_init__(self) -> None:
         if self.mode not in ("constant_current", "constant_height"):
@@ -68,14 +113,74 @@ class STMParams:
                 f"Unknown mode {self.mode!r}; "
                 "use 'constant_current' or 'constant_height'"
             )
+        if self.tip_orbital not in TIP_ORBITALS:
+            raise ValueError(
+                f"Unknown tip_orbital {self.tip_orbital!r}; "
+                f"use one of {TIP_ORBITALS}"
+            )
         if self.radius < 0:
             raise ValueError(
                 f"radius must be non-negative, got {self.radius!r}"
             )
+        if self.kappa is not None and not (
+                np.isfinite(self.kappa) and self.kappa > 0):
+            raise ValueError(
+                f"kappa must be a positive finite number in 1/Angstrom, "
+                f"got {self.kappa!r}"
+            )
+
+
+_KAPPA_HINT = (
+    "Set kappa explicitly (STMParams.kappa / CLI --kappa / web kappa "
+    "field), or use a point s tip (radius 0, tip orbital s)."
+)
+
+
+def estimate_kappa(
+    cube: CubeData,
+    rel_lo: float = 1e-6,
+    rel_hi: float = 1e-2,
+) -> float:
+    """Estimate the vacuum decay constant kappa (1/Angstrom) from the cube.
+
+    Fits the slope of the plane-averaged ln(rho) against z over the
+    exponential tail on the imaging (index-0, vacuum) side: the planes
+    where the profile lies between `rel_lo` and `rel_hi` of its maximum.
+    rho(z) ~ exp(-2*kappa*z)  =>  kappa = |slope| / 2.
+
+    Only the contiguous run of planes closest to the surface is used, so
+    the noise floor in far vacuum and the tail below the slab cannot
+    contaminate the fit.
+    """
+    prof = np.abs(cube.data).mean(axis=(0, 1))
+    i_max = int(np.argmax(prof))
+    top = prof[i_max]
+    ok = np.where((prof[:i_max] > rel_lo * top)
+                  & (prof[:i_max] < rel_hi * top))[0]
+    if len(ok) >= 2:
+        # keep the contiguous run ending nearest the surface
+        end = len(ok) - 1
+        start = end
+        while start > 0 and ok[start - 1] == ok[start] - 1:
+            start -= 1
+        ok = ok[start:]
+    if len(ok) < 4:
+        raise ValueError(
+            "kappa estimation failed: fewer than 4 usable vacuum planes "
+            "in the density profile. " + _KAPPA_HINT
+        )
+    slope = np.polyfit(ok * cube.dz, np.log(prof[ok]), 1)[0]
+    kappa = abs(slope) / 2.0
+    if not 0.3 < kappa < 3.0:
+        raise ValueError(
+            f"kappa estimation failed: fit gave {kappa:.2f}/Angstrom, "
+            "outside the plausible 0.3-3.0 range. " + _KAPPA_HINT
+        )
+    return float(kappa)
 
 
 def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
-    """Run a full STM simulation: compute image, tile, project, smooth.
+    """Run a full STM simulation: compute image, tile, project.
 
     Parameters
     ----------
@@ -87,24 +192,57 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
     Returns
     -------
     STMResult
+
+    Raises
+    ------
+    ValueError
+        If kappa is needed (radius > 0 or a non-s tip), not given, and
+        cannot be estimated from the cube.
     """
     if params is None:
         params = STMParams()
 
-    # Optional 3D sphere convolution on the LDOS — physically the
-    # correct finite-tip model, but cubic in the kernel half-extent and
-    # often too heavy for interactive use. Default is the 2D disk
-    # applied to the projected image (further down), which matches the
-    # placement of the old Gaussian smoothing.
-    if params.convolve_3d:
-        working = _convolve_sphere(cube, params.radius)
-    else:
-        working = cube
+    # Resolve the constant-current density: rho=None -> dynaSTM auto iso
+    # (geometric mean of the density in the tunnelling shell above the surface,
+    # computed at load time).  A failed auto iso raises; there is no fallback.
+    rho_eff = params.rho
+    if rho_eff is None and params.mode == "constant_current":
+        if cube.auto_rho is None:
+            raise ValueError(
+                "automatic constant-current iso failed: fewer than 100 "
+                "density points above 20x the vacuum noise floor in the "
+                "2.2-5.5 Angstrom shell above the surface (or the grid is "
+                "degenerate). Set rho explicitly (STMParams.rho / CLI --rho)."
+            )
+        rho_eff = cube.auto_rho
+
+    # Finite Tersoff-Hamann tip: resolve kappa and the uniform gain once.
+    # A failed estimate raises (ValueError) instead of silently substituting
+    # a typical value: the caller must supply kappa or use a point s tip.
+    finite_tip = params.radius > 0
+    chen_tip = params.tip_orbital != "s"
+    kappa = params.kappa
+    if (finite_tip or chen_tip) and kappa is None:
+        kappa = estimate_kappa(cube)
+    gain = float(np.exp(2.0 * kappa * params.radius)) if finite_tip else 1.0
+
+    # Chen derivative rule: non-s tips image z-derivatives of the sample
+    # wavefunction instead of its value.  Applied once to the whole cube.
+    if chen_tip:
+        cube = _chen_orbital(cube, params.tip_orbital, kappa)
 
     if params.mode == "constant_current":
-        imdata, missed = _constant_current(working, params.rho, params.zcut)
+        # The tip CENTER follows the iso-surface of rho/gain; the
+        # apparent (apex) height is that surface minus the radius.
+        imdata, missed = _constant_current(
+            cube, rho_eff / gain, params.zcut, params.missed_as_nan)
+        if finite_tip:
+            imdata = imdata - params.radius
     else:
-        imdata, missed = _constant_height(working, params.height), 0
+        # Signal at the same tip-apex position is gain * rho evaluated
+        # R farther from the surface (toward the vacuum / index-0 side).
+        depth = params.height - (params.radius if finite_tip else 0.0)
+        imdata, missed = gain * _constant_height(cube, depth), 0
 
     # Tile to requested repeats (note: repeat order is [y, x] for numpy)
     tile_reps = (params.repeat[1], params.repeat[0])
@@ -119,27 +257,22 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
         imdata.shape, cube.atoms.cell, params.repeat
     )
 
-    # 2D disk smoothing on the projected image (default path). Skipped
-    # when the 3D sphere already smoothed the LDOS, or when radius=0.
-    # `imdata` is in matplotlib orientation: axis 0 = y (spacing dy),
-    # axis 1 = x (spacing dx).
-    if not params.convolve_3d and params.radius > 0:
-        kernel2d = _disk_kernel(params.radius, cube.dy, cube.dx)
-        if kernel2d.size > 1:
-            imdata = ndimage.convolve(imdata, kernel2d, mode="wrap")
-
     # Interpolation zoom
-    imdata = ndimage.zoom(imdata, params.zoom, order=3)
-    xarray = ndimage.zoom(xarray, params.zoom, order=3)
-    yarray = ndimage.zoom(yarray, params.zoom, order=3)
+    if params.zoom != 1:
+        imdata = ndimage.zoom(imdata, params.zoom, order=3)
+        xarray = ndimage.zoom(xarray, params.zoom, order=3)
+        yarray = ndimage.zoom(yarray, params.zoom, order=3)
 
     return STMResult(
         imdata=imdata,
         xarray=xarray,
         yarray=yarray,
         mode=params.mode,
-        parameter=params.rho if params.mode == "constant_current" else params.height,
+        parameter=rho_eff if params.mode == "constant_current"
+        else params.height,
         missed=missed,
+        kappa=kappa if (finite_tip or chen_tip) else None,
+        tip_gain=gain,
     )
 
 
@@ -148,8 +281,89 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
 # ---------------------------------------------------------------------------
 
 
+TIP_ORBITALS = ("s", "pz", "px", "py", "dz2", "dxz", "dyz", "dxy", "dx2y2")
+
+
+def _chen_orbital(cube: CubeData, orbital: str, kappa: float) -> CubeData:
+    """Apply Chen's derivative rule for a non-s tip orbital to the cube.
+
+    Chen (PRB 42, 8841 (1990)): the tunneling matrix element of a tip
+    orbital is the corresponding derivative of the sample wavefunction
+    at the tip position:
+
+        s      :  I ∝ |psi|²                          -> rho
+        p_x/y/z:  I ∝ |d psi / d(x|y|z)|²
+        d_xy   :  I ∝ |d² psi / dx dy|²        (d_xz, d_yz analogous)
+        d_x²-y²:  I ∝ |(d²/dx² - d²/dy²) psi / 2|²
+        d_z²   :  I ∝ |(3 kappa^-2 d²/dz² - 1) psi / 2|²
+
+    A PARCHG/cube stores only rho = Σ|psi|², so psi is approximated by
+    sqrt(rho) — exact when one state (or one common decay) dominates the
+    vacuum tail, the same single-state approximation the whole
+    Tersoff-Hamann image rests on.  Every derivative is normalised by
+    kappa, so z-character orbitals (s, p_z, d_z²) give the SAME image on
+    a laterally flat exponential tail, while orbitals with lateral
+    character (p_x/y, d_xy, d_xz, d_yz, d_x²-y²) image lateral
+    GRADIENTS: they are dark wherever the surface is locally flat —
+    that is their physics, not a bug (expect missed pixels there in
+    constant-current mode).
+
+    Lateral derivatives use periodic central differences (the surface
+    is periodic in x, y); z uses one-sided-at-boundary differences on
+    the flipped (index 0 = vacuum) grid.  Grid axes are assumed
+    orthogonal.  Signs are irrelevant since every expression is squared.
+    """
+    def dlat(f, d, axis):
+        return (np.roll(f, -1, axis) - np.roll(f, 1, axis)) / (2.0 * d)
+
+    def d2lat(f, d, axis):
+        return (np.roll(f, -1, axis) - 2.0 * f + np.roll(f, 1, axis)) / d ** 2
+
+    psi = np.sqrt(np.maximum(cube.data, 0.0))
+    k, k2 = kappa, kappa ** 2
+    if orbital == "pz":
+        data = (np.gradient(psi, cube.dz, axis=2) / k) ** 2
+    elif orbital == "px":
+        data = (dlat(psi, cube.dx, 0) / k) ** 2
+    elif orbital == "py":
+        data = (dlat(psi, cube.dy, 1) / k) ** 2
+    elif orbital == "dz2":
+        d2z = np.gradient(np.gradient(psi, cube.dz, axis=2), cube.dz, axis=2)
+        data = (0.5 * (3.0 * d2z / k2 - psi)) ** 2
+    elif orbital == "dxz":
+        data = (np.gradient(dlat(psi, cube.dx, 0), cube.dz, axis=2) / k2) ** 2
+    elif orbital == "dyz":
+        data = (np.gradient(dlat(psi, cube.dy, 1), cube.dz, axis=2) / k2) ** 2
+    elif orbital == "dxy":
+        data = (dlat(dlat(psi, cube.dx, 0), cube.dy, 1) / k2) ** 2
+    elif orbital == "dx2y2":
+        data = (0.5 * (d2lat(psi, cube.dx, 0) - d2lat(psi, cube.dy, 1))
+                / k2) ** 2
+    else:
+        raise ValueError(f"Unknown tip orbital {orbital!r}")
+    return replace(cube, data=data)
+
+
+def _log_linear_fraction(greater: float, smaller: float, rho: float) -> float:
+    """Fractional distance of the rho-crossing back from the `greater` plane.
+
+    Interpolates in ln(rho): exact when the density decays exponentially
+    between adjacent planes, which is the physical behaviour in vacuum.
+    Linear-in-rho interpolation places the crossing systematically on the
+    vacuum side by up to ~kappa*dz^2/4 because the exponential is convex.
+    Falls back to linear when a bracketing value is non-positive
+    (noise-floor voxels in far vacuum).
+    """
+    if greater > 0.0 and smaller > 0.0:
+        return float(
+            (np.log(greater) - np.log(rho))
+            / (np.log(greater) - np.log(smaller))
+        )
+    return float((greater - rho) / (greater - smaller))
+
+
 def _constant_current(
-    cube: CubeData, rho: float, zcut: float = 0.0
+    cube: CubeData, rho: float, zcut: float = 0.0, missed_as_nan: bool = False
 ) -> tuple[np.ndarray, int]:
     """Compute constant-current STM image.
 
@@ -162,6 +376,7 @@ def _constant_current(
     # Minimum z threshold: at least 1 grid point, but not more than 10% of cell
     z_floor = min(cube.dz, z_total * 0.1)
     plane = np.empty((cube.nx, cube.ny))
+    missed_val = np.nan if missed_as_nan else zmax
     missed = 0
 
     for i in range(cube.nx):
@@ -169,13 +384,14 @@ def _constant_current(
             itmp = np.argmax(cube.data[i, j, :] > rho)
             z_val = itmp * cube.dz
             if z_val < z_floor or z_val > zmax:
-                plane[i, j] = zmax
+                plane[i, j] = missed_val
                 missed += 1
             else:
-                # Linear interpolation between the two bracketing grid points
+                # Log-linear interpolation between the bracketing planes
                 greater = cube.data[i, j, itmp]
                 smaller = cube.data[i, j, itmp - 1]
-                plane[i, j] = cube.dz * (itmp - (greater - rho) / (greater - smaller))
+                frac = _log_linear_fraction(greater, smaller, rho)
+                plane[i, j] = cube.dz * (itmp - frac)
 
     # Invert so that higher density → higher apparent height
     plane = cube.dz * cube.nz - plane
@@ -185,12 +401,27 @@ def _constant_current(
 def _constant_height(cube: CubeData, height: float) -> np.ndarray:
     """Compute constant-height STM image.
 
-    Returns the electron density at a fixed *height* (Angstrom) above the
-    bottom of the slab.
+    Returns the electron density at a fixed probe plane.  NOTE on
+    semantics: `height` has always been applied to the z-FLIPPED data
+    (index 0 = vacuum), so it is the depth measured from the vacuum-side
+    top of the box, not "above the bottom of the slab" as the old
+    docstring claimed.  The convention is kept for backward
+    compatibility.
+
+    The density is interpolated log-linearly between the two bracketing
+    grid planes (a nearest-plane snap would quantise the probe height
+    by dz).
     """
-    grid_idx = int(round(height / cube.dz))
-    grid_idx = np.clip(grid_idx, 0, cube.nz - 1)
-    return cube.data[:, :, grid_idx].copy()
+    fidx = height / cube.dz
+    i0 = int(np.clip(np.floor(fidx), 0, cube.nz - 2))
+    t = float(np.clip(fidx - i0, 0.0, 1.0))
+    a = cube.data[:, :, i0]
+    b = cube.data[:, :, i0 + 1]
+    both_pos = (a > 0) & (b > 0)
+    safe_a = np.where(both_pos, a, 1.0)
+    safe_b = np.where(both_pos, b, 1.0)
+    log_interp = np.exp((1 - t) * np.log(safe_a) + t * np.log(safe_b))
+    return np.where(both_pos, log_interp, (1 - t) * a + t * b)
 
 
 def _real_space_projection(
@@ -241,114 +472,3 @@ def _real_space_projection(
     yarray = fx * cell_x[1] + fy * cell_y[1]
 
     return xarray, yarray
-
-
-def _sphere_kernel(
-    radius: float, dx: float, dy: float, dz: float
-) -> np.ndarray:
-    """Build a 3D ball-shaped convolution kernel of physical radius.
-
-    Half-extents per axis are ``floor(radius/d_axis)`` grid points, so
-    grid points whose centre is inside the sphere of physical radius
-    ``radius`` (Å) contribute. The kernel is normalised to unit sum so
-    the convolution preserves the local mean (isotropic moving average
-    over the spherical neighbourhood).
-
-    Parameters
-    ----------
-    radius : float
-        Physical sphere radius in Angstrom.
-    dx, dy, dz : float
-        Grid spacings in Angstrom per grid point.
-
-    Returns
-    -------
-    np.ndarray
-        Shape ``(2*nx+1, 2*ny+1, 2*nz+1)`` float array; outside-the-sphere
-        entries are zero, inside entries sum to 1.
-    """
-    # Half-extents along each axis: largest integer k with k*d <= radius.
-    # The small epsilon keeps the boundary ring (k*d == radius) inside the
-    # sphere when the ratio is an exact integer but rounds down in floats
-    # (e.g. radius=1.4, d=0.1 evaluates to 13.999... instead of 14.0).
-    eps = 1e-9
-    nx = int(np.floor(radius / dx + eps))
-    ny = int(np.floor(radius / dy + eps))
-    nz = int(np.floor(radius / dz + eps))
-    ii = np.arange(-nx, nx + 1) * dx
-    jj = np.arange(-ny, ny + 1) * dy
-    kk = np.arange(-nz, nz + 1) * dz
-    II, JJ, KK = np.meshgrid(ii, jj, kk, indexing="ij")
-    inside = (II ** 2 + JJ ** 2 + KK ** 2) <= radius ** 2
-    kernel = inside.astype(float)
-    total = kernel.sum()
-    if total > 0:
-        kernel /= total
-    return kernel
-
-
-def _disk_kernel(
-    radius: float, d0: float, d1: float
-) -> np.ndarray:
-    """Build a 2D disk-shaped convolution kernel of physical radius.
-
-    Half-extents per axis are ``floor(radius/d_axis + eps)`` grid
-    points. The kernel is normalised to unit sum so the convolution
-    preserves the local mean (isotropic moving average over the disk).
-
-    Parameters
-    ----------
-    radius : float
-        Physical disk radius in Angstrom.
-    d0, d1 : float
-        Grid spacings in Angstrom per grid point along axis 0 and 1
-        of the array the kernel will convolve. For an ``imdata`` in
-        matplotlib orientation ``(y, x)``, pass ``cube.dy, cube.dx``.
-
-    Returns
-    -------
-    np.ndarray
-        Shape ``(2*n0+1, 2*n1+1)`` float array; outside-the-disk entries
-        are zero, inside entries sum to 1.
-    """
-    eps = 1e-9
-    n0 = int(np.floor(radius / d0 + eps))
-    n1 = int(np.floor(radius / d1 + eps))
-    ii = np.arange(-n0, n0 + 1) * d0
-    jj = np.arange(-n1, n1 + 1) * d1
-    II, JJ = np.meshgrid(ii, jj, indexing="ij")
-    inside = (II ** 2 + JJ ** 2) <= radius ** 2
-    kernel = inside.astype(float)
-    total = kernel.sum()
-    if total > 0:
-        kernel /= total
-    return kernel
-
-
-def _convolve_sphere(cube: CubeData, radius: float) -> CubeData:
-    """Convolve the volumetric LDOS with a sphere of physical radius.
-
-    Replaces the old 2D Gaussian smoothing step. Operating on the full
-    3D dataset before projection is the physically correct model of a
-    finite spherical STM tip in the Tersoff-Hamann approximation.
-
-    Returns a new :class:`CubeData` with the smoothed ``data`` and all
-    other fields shared with the input.
-
-    Short-circuits (returns the input unchanged) when ``radius <= 0`` or
-    when the sphere fits inside a single voxel along every axis (kernel
-    shape ``(1, 1, 1)``). If the sphere is wider than the voxel along
-    some axes but narrower than the voxel along others, the kernel is
-    effectively lower-dimensional along the collapsed axes — the
-    convolution still runs and acts as a sphere within the surviving
-    axes; that is the best the grid resolution supports.
-    """
-    if radius <= 0:
-        return cube
-    kernel = _sphere_kernel(radius, cube.dx, cube.dy, cube.dz)
-    if kernel.size <= 1:
-        return cube
-    # mode='wrap' is correct in xy (the slab is periodic) and acceptable
-    # in z when the slab is centered with vacuum > radius on both sides.
-    smoothed = ndimage.convolve(cube.data, kernel, mode="wrap")
-    return replace(cube, data=smoothed)

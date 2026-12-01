@@ -43,3 +43,37 @@ def test_cli_repeat(ldos_cube_path, tmp_path):
         "-o", str(outfile),
     ])
     assert outfile.exists()
+
+
+def test_cli_kappa_fit_failure_exits(ldos_cube_path, tmp_path, capsys):
+    """Default finite tip on a cube without a vacuum tail: clean error, exit 1."""
+    import pytest
+
+    outfile = tmp_path / "never.png"
+    with pytest.raises(SystemExit) as exc:
+        main([str(ldos_cube_path), "--rho", "1e-3", "-o", str(outfile)])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "kappa estimation failed" in err and "--kappa" in err
+    assert not outfile.exists()
+
+
+def test_cli_invalid_kappa_exits(ldos_cube_path, tmp_path, capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as exc:
+        main([str(ldos_cube_path), "--kappa", "-1",
+              "-o", str(tmp_path / "never.png")])
+    assert exc.value.code == 1
+    assert "kappa must be a positive finite" in capsys.readouterr().err
+
+
+def test_cli_auto_rho_failure_exits(ldos_cube_path, tmp_path, capsys):
+    import pytest
+
+    with pytest.raises(SystemExit) as exc:
+        main([str(ldos_cube_path), "-m", "constant_current", "--radius", "0",
+              "-o", str(tmp_path / "never.png")])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "automatic constant-current iso failed" in err and "--rho" in err

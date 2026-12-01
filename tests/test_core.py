@@ -5,10 +5,7 @@ import pytest
 
 from stm_sim.core import (
     STMParams,
-    _convolve_sphere,
-    _disk_kernel,
     _real_space_projection,
-    _sphere_kernel,
     simulate,
 )
 from stm_sim.io import read_cube
@@ -106,122 +103,201 @@ class TestSTMParams:
             STMParams(radius=-0.1)
 
     def test_default_radius(self):
-        # Hendrik's spec: default tip radius is 0.7 Å
-        assert STMParams().radius == 0.7
+        # Hendrik's spec (2026-07-14): default tip radius is 1.4 Å
+        assert STMParams().radius == 1.4
 
-    def test_default_convolve_3d_is_false(self):
-        # 2D disk is the default; 3D sphere is opt-in.
-        assert STMParams().convolve_3d is False
+def _synthetic_cube(kappa=1.1, corr_gamma=0.8, amp=0.5, nx=24, ny=24, nz=120,
+                    lz=12.0, lat=4.0):
+    """CubeData with an analytic vacuum tail (z-FLIPPED like read_cube).
 
+    rho(x, z) = e^{-2 kappa z} * (1 + amp cos(2 pi x / lat) e^{-corr_gamma z})
+    with z measured downward from the vacuum side (index 0), matching the
+    io.read_cube convention.  The corrugated component decays FASTER by
+    corr_gamma, as higher lateral Fourier components physically do;
+    amp=0 gives a laterally flat pure exponential.
+    """
+    from ase import Atoms
+    from stm_sim.io import CubeData
 
-class TestSphereKernel:
-    def test_unit_sum(self):
-        kernel = _sphere_kernel(1.4, 0.1, 0.1, 0.1)
-        assert np.isclose(kernel.sum(), 1.0)
-
-    def test_isotropic_grid_is_symmetric(self):
-        """On an isotropic grid the kernel must be invariant under axis swaps."""
-        kernel = _sphere_kernel(1.4, 0.1, 0.1, 0.1)
-        assert kernel.shape[0] == kernel.shape[1] == kernel.shape[2]
-        # Sphere is symmetric about every axis pair
-        assert np.array_equal(kernel, np.transpose(kernel, (1, 0, 2)))
-        assert np.array_equal(kernel, np.transpose(kernel, (0, 2, 1)))
-
-    def test_radius_drives_shape(self):
-        """Half-extent per axis equals floor(radius/d_axis)."""
-        kernel = _sphere_kernel(1.4, 0.5, 0.2, 0.1)
-        # nx = floor(1.4/0.5) = 2; shape = 2*2+1 = 5
-        # ny = floor(1.4/0.2) = 7; shape = 2*7+1 = 15
-        # nz = floor(1.4/0.1) = 14; shape = 2*14+1 = 29
-        assert kernel.shape == (5, 15, 29)
-
-    def test_inside_sphere_has_weight(self):
-        """The centre voxel is always inside the sphere (distance 0)."""
-        kernel = _sphere_kernel(1.4, 0.1, 0.1, 0.1)
-        cx, cy, cz = (s // 2 for s in kernel.shape)
-        assert kernel[cx, cy, cz] > 0
+    dz = lz / nz
+    x = np.arange(nx)[:, None, None] * lat / nx
+    z = np.arange(nz)[None, None, :] * dz
+    base = np.exp(-2.0 * kappa * (lz - z))          # grows toward index nz
+    data = base * (1.0 + amp * np.cos(2 * np.pi * x / lat)
+                   * np.exp(-corr_gamma * (lz - z)))
+    data = np.broadcast_to(data, (nx, ny, nz)).copy()
+    atoms = Atoms(cell=np.diag([lat, lat, lz]), pbc=True)
+    return CubeData(data=data, atoms=atoms, origin=np.zeros(3),
+                    nx=nx, ny=ny, nz=nz, dx=lat / nx, dy=lat / ny, dz=dz)
 
 
-class TestSphereConvolution:
-    def test_preserves_shape(self, ldos_cube_path):
-        from stm_sim.io import read_cube
+class TestTersoffHamannTip:
+    """Physics of the analytic TH finite-tip model."""
+
+    def test_estimate_kappa_recovers_input(self):
+        from stm_sim.core import estimate_kappa
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.0)
+        assert abs(estimate_kappa(cube) - 1.1) < 0.02
+
+    def test_log_interpolation_exact_for_exponential(self):
+        """Iso-crossing on a pure exponential is exact to ~machine level."""
+        kappa = 1.1
+        cube = _synthetic_cube(kappa=kappa, amp=0.0)
+        rho_iso = 1e-4
+        res = simulate(cube, STMParams(mode="constant_current", rho=rho_iso,
+                                       radius=0, zoom=1))
+        # In the flipped frame the crossing sits at depth
+        # lz + ln(rho_iso)/(2 kappa); after the inversion in
+        # _constant_current the reported height is -ln(rho_iso)/(2 kappa).
+        z_expected = -np.log(rho_iso) / (2 * kappa)
+        assert np.nanmax(np.abs(res.imdata - z_expected)) < 1e-6
+
+    def test_separable_field_unchanged_by_radius(self):
+        """When every Fourier component decays with the same kappa, a TH
+        tip changes nothing: iso-shift and apex-shift cancel exactly."""
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.0)
+        common = dict(mode="constant_current", rho=1e-4, zoom=1, kappa=1.1)
+        r0 = simulate(cube, STMParams(radius=0.0, **common))
+        r2 = simulate(cube, STMParams(radius=2.0, **common))
+        assert np.nanmax(np.abs(r0.imdata - r2.imdata)) < 1e-6
+
+    def test_th_tip_reduces_corrugation(self):
+        """With a faster-decaying corrugated component, a finite TH tip
+        must reduce the corrugation amplitude (resolution loss), while
+        the mean height stays put."""
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.8)
+        common = dict(mode="constant_current", rho=1e-4, zoom=1, kappa=1.1)
+        r0 = simulate(cube, STMParams(radius=0.0, **common))
+        r2 = simulate(cube, STMParams(radius=1.5, **common))
+        corr0 = np.nanmax(r0.imdata) - np.nanmin(r0.imdata)
+        corr2 = np.nanmax(r2.imdata) - np.nanmin(r2.imdata)
+        assert corr2 < 0.75 * corr0
+        assert abs(np.nanmean(r2.imdata) - np.nanmean(r0.imdata)) < 0.1
+
+    def test_gain_reported(self):
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.0)
+        res = simulate(cube, STMParams(mode="constant_current", rho=1e-4,
+                                       radius=2.0, kappa=1.1, zoom=1))
+        assert abs(res.tip_gain - np.exp(2 * 1.1 * 2.0)) < 1e-9
+        assert res.kappa == 1.1
+
+    def test_missed_as_nan(self):
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.0)
+        # iso far above every density value -> every pixel missed
+        res = simulate(cube, STMParams(mode="constant_current", rho=1e6,
+                                       radius=0, zoom=1, missed_as_nan=True))
+        assert np.all(np.isnan(res.imdata))
+
+
+class TestChenTipOrbitals:
+    """Chen derivative rule: p_z / d_z2 tips from z-derivatives of sqrt(rho)."""
+
+    COMMON = dict(mode="constant_current", rho=1e-4, radius=0.0,
+                  kappa=1.1, zoom=1, missed_as_nan=True)
+
+    def test_flat_surface_orbital_invariant(self):
+        """The kappa-normalisation makes all orbitals identical on a
+        laterally flat exponential tail."""
+        cube = _synthetic_cube(kappa=1.1, amp=0.0)
+        imgs = [simulate(cube, STMParams(tip_orbital=orb, **self.COMMON)).imdata
+                for orb in ("s", "pz", "dz2")]
+        # interior planes only (gradient endpoints are one-sided)
+        assert np.nanmax(np.abs(imgs[1] - imgs[0])) < 0.02
+        assert np.nanmax(np.abs(imgs[2] - imgs[0])) < 0.02
+
+    def test_contrast_ordering(self):
+        """Corrugation sharpens s -> p_z -> d_z2 when the corrugated
+        component decays faster than the mean tail (it always does)."""
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.8, amp=0.5)
+        corr = {}
+        for orb in ("s", "pz", "dz2"):
+            im = simulate(cube, STMParams(tip_orbital=orb, **self.COMMON)).imdata
+            corr[orb] = np.nanmax(im) - np.nanmin(im)
+        assert corr["pz"] > corr["s"] * 1.05
+        assert corr["dz2"] > corr["pz"] * 1.05
+
+    def test_invalid_orbital_raises(self):
+        with pytest.raises(ValueError, match="tip_orbital"):
+            STMParams(tip_orbital="f")
+
+    def test_kappa_reported_for_chen_tip(self):
+        cube = _synthetic_cube(kappa=1.1, amp=0.0)
+        res = simulate(cube, STMParams(tip_orbital="pz", **self.COMMON))
+        assert res.kappa == 1.1
+
+    def test_px_images_lateral_gradient(self):
+        """p_x signal vanishes at corrugation extrema (d/dx = 0 there)
+        and is finite in between.  The synthetic cube varies only in x:
+        cos maxima sit at column x=0."""
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.8, amp=0.5)
+        res = simulate(cube, STMParams(mode="constant_height", height=4.0,
+                                       radius=0.0, kappa=1.1, zoom=1,
+                                       tip_orbital="px"))
+        im = res.imdata          # rows=y, cols=x
+        assert im.max() > 0
+        assert np.all(im[:, 0] < 1e-3 * im.max())   # extremum column dark
+
+    def test_dxy_zero_for_x_only_corrugation(self):
+        """The synthetic cube has no y-dependence -> d_xy tip sees nothing."""
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.8, amp=0.5)
+        res = simulate(cube, STMParams(mode="constant_height", height=4.0,
+                                       radius=0.0, kappa=1.1, zoom=1,
+                                       tip_orbital="dxy"))
+        assert np.allclose(res.imdata, 0.0)
+
+    def test_dx2y2_finite_for_x_only_corrugation(self):
+        cube = _synthetic_cube(kappa=1.1, corr_gamma=0.8, amp=0.5)
+        res = simulate(cube, STMParams(mode="constant_height", height=4.0,
+                                       radius=0.0, kappa=1.1, zoom=1,
+                                       tip_orbital="dx2y2"))
+        assert res.imdata.max() > 0
+
+
+class TestKappaFitFailure:
+    """A failed kappa fit must raise, never fall back to a typical value."""
+
+    # The graphene test cube is only ~3.2 Angstrom tall: no vacuum tail.
+    def test_finite_tip_raises(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
-        smoothed = _convolve_sphere(cube, radius=1.4)
-        assert smoothed.data.shape == cube.data.shape
+        with pytest.raises(ValueError, match="kappa estimation failed"):
+            simulate(cube, STMParams(radius=1.4, rho=1e-3))
 
-    def test_radius_zero_is_noop(self, ldos_cube_path):
-        from stm_sim.io import read_cube
+    def test_chen_tip_raises(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
-        smoothed = _convolve_sphere(cube, radius=0.0)
-        # radius=0 short-circuits — same object returned, data unchanged
-        assert smoothed is cube
+        with pytest.raises(ValueError, match="kappa estimation failed"):
+            simulate(cube, STMParams(radius=0.0, rho=1e-3, tip_orbital="pz"))
 
-    def test_preserves_total_volume(self, ldos_cube_path):
-        """`mode='wrap'` + unit-sum kernel preserves total integrated LDOS."""
-        from stm_sim.io import read_cube
+    def test_explicit_kappa_bypasses_fit(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
-        smoothed = _convolve_sphere(cube, radius=1.4)
-        assert np.isclose(smoothed.data.sum(), cube.data.sum(), rtol=1e-10)
+        res = simulate(cube, STMParams(radius=1.4, rho=1e-3, kappa=1.0))
+        assert res.kappa == 1.0
 
-
-class TestDiskKernel:
-    def test_unit_sum(self):
-        kernel = _disk_kernel(1.4, 0.1, 0.1)
-        assert np.isclose(kernel.sum(), 1.0)
-
-    def test_isotropic_grid_is_symmetric(self):
-        kernel = _disk_kernel(1.4, 0.1, 0.1)
-        assert kernel.shape[0] == kernel.shape[1]
-        # 90° rotation symmetry on an isotropic grid
-        assert np.array_equal(kernel, kernel.T)
-
-    def test_radius_drives_shape(self):
-        """Half-extent per axis equals floor(radius/d_axis + eps)."""
-        kernel = _disk_kernel(1.4, 0.5, 0.1)
-        # n0 = floor(1.4/0.5) = 2 -> 5
-        # n1 = floor(1.4/0.1 + eps) = 14 -> 29
-        assert kernel.shape == (5, 29)
-
-    def test_center_is_inside(self):
-        kernel = _disk_kernel(1.4, 0.1, 0.1)
-        c0, c1 = (s // 2 for s in kernel.shape)
-        assert kernel[c0, c1] > 0
-
-
-class TestSimulateDispatch:
-    """The convolve_3d flag selects between the two smoothing paths."""
-
-    def test_default_runs_2d_path(self, ldos_cube_path):
-        from stm_sim.io import read_cube
+    def test_point_s_tip_needs_no_kappa(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
-        result = simulate(cube, STMParams(radius=1.4, zoom=1, rho=1e-3,
-                                          mode="constant_height", height=1.0))
-        # Smoke check: shape correct, no NaNs.
-        assert result.imdata.shape == (cube.ny, cube.nx)
-        assert not np.any(np.isnan(result.imdata))
+        assert simulate(cube, STMParams(radius=0.0, rho=1e-3)).kappa is None
 
-    def test_3d_path_differs_from_2d(self, ldos_cube_path):
-        """Switching to the 3D sphere must produce a measurably different
-        image — proves the flag actually routes to the other code path."""
-        from stm_sim.io import read_cube
-        cube = read_cube(ldos_cube_path)
-        common = dict(radius=1.4, zoom=1, rho=1e-3,
-                      mode="constant_height", height=1.0)
-        r2d = simulate(cube, STMParams(convolve_3d=False, **common))
-        r3d = simulate(cube, STMParams(convolve_3d=True, **common))
-        assert r2d.imdata.shape == r3d.imdata.shape
-        assert not np.allclose(r2d.imdata, r3d.imdata), (
-            "2D and 3D paths produced identical images — the flag may be "
-            "ignored or both paths collapsed to the same operation."
-        )
 
-    def test_radius_zero_skips_smoothing(self, ldos_cube_path):
-        """radius=0 should bypass the disk convolution in the 2D path."""
-        from stm_sim.io import read_cube
+class TestNoSilentFallbacks:
+    """Auto-rho failure and invalid kappa must raise, never substitute."""
+
+    def test_auto_rho_failure_raises(self, ldos_cube_path):
+        cube = read_cube(ldos_cube_path)      # too small for auto iso
+        assert cube.auto_rho is None
+        with pytest.raises(ValueError, match="automatic constant-current iso failed"):
+            simulate(cube, STMParams(mode="constant_current", radius=0.0))
+
+    def test_auto_rho_not_needed_for_constant_height(self, ldos_cube_path):
         cube = read_cube(ldos_cube_path)
-        r_zero = simulate(cube, STMParams(radius=0.0, zoom=1, rho=1e-3,
-                                          mode="constant_height", height=1.0))
-        r_small = simulate(cube, STMParams(radius=1.4, zoom=1, rho=1e-3,
-                                           mode="constant_height", height=1.0))
-        # With smoothing on, image should differ from the raw slice.
-        assert not np.allclose(r_zero.imdata, r_small.imdata)
+        simulate(cube, STMParams(mode="constant_height", height=1.5,
+                                 radius=0.0))
+
+    def test_explicit_rho_bypasses_auto(self, ldos_cube_path):
+        cube = read_cube(ldos_cube_path)
+        res = simulate(cube, STMParams(mode="constant_current", rho=1e-3,
+                                       radius=0.0))
+        assert res.parameter == 1e-3
+
+    @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
+    def test_invalid_kappa_rejected(self, bad):
+        with pytest.raises(ValueError, match="kappa must be a positive finite"):
+            STMParams(kappa=bad)

@@ -18,10 +18,13 @@ import numpy as np
 from ase.build import make_supercell
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
-from AtomsPlotter.atoms_plotter import atoms_plotter
+from AtomsPlotter.atoms_plotter import (
+    BOND_WIDTH_ANG,
+    atoms_plotter,
+)
 
 from .core import STMResult
-from .defaults import DEFAULT_DPI
+from .defaults import DEFAULT_DPI, DEFAULT_COLORMAP
 
 matplotlib.use("Agg")
 
@@ -31,9 +34,12 @@ def render(
     *,
     atoms=None,
     repeat: tuple[int, int] = (1, 1),
-    colormap: str = "Greys_r",
+    overlay_repeat: tuple[int, int] | None = None,
+    colormap: str = DEFAULT_COLORMAP,
     show_colorbar: bool = True,
     show_atoms: bool = True,
+    atom_scale: float = 0.35,
+    overlay_depth=None,
     dpi: int = DEFAULT_DPI,
     title: str | None = None,
 ) -> matplotlib.figure.Figure:
@@ -90,10 +96,14 @@ def render(
             cbar.set_label(r"$\rho$ [a.u.]")
         else:
             cbar = fig.colorbar(mesh, cax=cax, format="%.1f")
-            cbar.set_label(r"$z$ [$\mathrm{\AA}$]")
+            cbar.set_label("tip height z (Å)")
 
     if show_atoms and atoms is not None:
-        _overlay_atoms(ax, atoms, repeat, extent)
+        # overlay_repeat lets the density tile more than the atom overlay, e.g.
+        # repeat=(1,2) with overlay_repeat=(1,1) draws the surface twice in x but
+        # the adsorbate/atoms only on the left cell.
+        _overlay_atoms(ax, atoms, overlay_repeat or repeat, extent,
+                       atom_scale=atom_scale, overlay_depth=overlay_depth)
 
     # Clip to image extent so periodic images outside don't expand the figure
     ax.set_xlim(extent[0], extent[1])
@@ -144,7 +154,96 @@ def render_to_bytes(
 # ---------------------------------------------------------------------------
 
 
-def _overlay_atoms(ax, atoms, repeat, extent):
+LAYER_GAP = 0.35   # A z-gap bigger than this is a real inter-layer step, not
+                    # in-layer buckling noise (buckled dimer rows here span up
+                    # to ~0.3 A; real inter-layer spacing is >=0.5 A)
+
+
+def _overlay_cutoff(pos, symbols, overlay_depth):
+    """Keep-mask for the atom overlay height cutoff (hide bottom slab layers).
+
+    ``overlay_depth`` is None (show all), a float in Å (keep atoms within that depth of
+    the topmost atom, applied to every atom alike), ``"auto"``, or ``"auto:N"``.
+
+    Both ``"auto"`` forms restrict the cutoff to the substrate: the majority species by
+    atom count (e.g. Ge) is culled, and every other atom (the adsorbate) is always kept
+    regardless of depth. Searching among substrate atoms only — rather than across
+    everyone, as the first version of this did — matters because a molecule sitting on
+    top of (rather than embedded in) the surface leaves a vacuum gap to the surface that
+    is typically LARGER than any real inter-layer gap within the substrate; naively
+    taking the single largest gap in the window picked that vacuum gap and cut the
+    entire substrate away, leaving only the molecule floating with nothing under it.
+
+    - ``"auto"``: cut at the largest inter-layer z-gap in the substrate's own top ~8 Å
+      (layer count follows the data — 2 substrate layers survive for an on-surface
+      adsorbate, more for an embedded one, since the largest real gap sits deeper).
+    - ``"auto:N"``: cluster the substrate into layers by z-gap (a new layer starts
+      after any gap > 0.35 Å) and always keep exactly the top N, regardless of gap
+      size — a fixed, predictable substrate depth across panels instead of one that
+      varies with each structure's own gap pattern.
+
+    A minority-species atom directly bonded to the substrate (e.g. bottom-of-slab
+    H termination, ~1.5-1.6 Å from Ge) is reclassified as substrate rather than
+    treated as always-visible adsorbate — otherwise it would never be culled no
+    matter how deep it sits. A chemisorbed adsorbate's own anchor atom sits much
+    farther from its nearest substrate neighbour (~2.0-2.2 Å for a C-Ge bond here)
+    than any substrate-substrate bond, so a single distance cutoff cleanly tells
+    "bonded to the lattice" apart from "bonded to the molecule".
+    """
+    z = pos[:, 2]
+    if overlay_depth is None:
+        return np.ones(len(z), dtype=bool)
+    ztop = float(np.max(z))
+    is_auto = isinstance(overlay_depth, str) and overlay_depth.split(":")[0] == "auto"
+    if not is_auto:
+        return z >= ztop - float(overlay_depth)
+    parts = overlay_depth.split(":")
+    n_layers = int(parts[1]) if len(parts) > 1 else None
+
+    symbols = np.asarray(symbols)
+    elements, counts = np.unique(symbols, return_counts=True)
+    substrate = symbols == elements[np.argmax(counts)]
+
+    other = np.where(~substrate)[0]
+    if len(other) and substrate.any():
+        d_to_substrate = np.linalg.norm(
+            pos[other, None, :] - pos[None, substrate, :], axis=-1
+        ).min(axis=1)
+        substrate[other[d_to_substrate < 1.8]] = True  # e.g. Ge-H ~1.55 Å termination
+
+    sub_z = z[substrate]
+    if len(sub_z) == 0:
+        return np.ones(len(z), dtype=bool)
+
+    if n_layers is not None:
+        zmin_sub = _nth_layer_zmin(sub_z, n_layers)
+    else:
+        zmin_sub = float(sub_z.max()) - 4.5    # fallback: keep the top ~2 substrate layers
+        zs = np.sort(sub_z)
+        hi = zs[zs > ztop - 8.0]
+        if len(hi) > 2:
+            gaps = np.diff(hi)
+            k = int(np.argmax(gaps))
+            if gaps[k] > LAYER_GAP:             # a genuine inter-layer gap, not buckling noise
+                zmin_sub = float(hi[k + 1] - 0.1)
+    return (~substrate) | (z >= zmin_sub)
+
+
+def _nth_layer_zmin(sub_z, n_layers):
+    """z-cutoff keeping exactly the top ``n_layers`` substrate layers.
+
+    Layers are runs of z-values with no internal gap bigger than ``LAYER_GAP``.
+    If fewer than ``n_layers`` distinct layers exist, everything is kept.
+    """
+    zs_desc = np.sort(sub_z)[::-1]
+    gaps = -np.diff(zs_desc)
+    boundaries = np.where(gaps > LAYER_GAP)[0]
+    if len(boundaries) < n_layers:
+        return float(zs_desc.min()) - 0.05
+    return float(zs_desc[boundaries[n_layers - 1]]) - 0.05
+
+
+def _overlay_atoms(ax, atoms, repeat, extent, atom_scale=0.35, overlay_depth=None):
     """Overlay atoms + bonds using :class:`AtomsPlotter.atoms_plotter`.
 
     AtomsPlotter does bond detection via ``ase.neighborlist`` against
@@ -176,28 +275,34 @@ def _overlay_atoms(ax, atoms, repeat, extent):
     cell_y = np.array(atoms.cell[1])
     tiled.translate(-pad * (cell_x + cell_y))
 
-    # Crop to atoms within the visible extent plus a margin large
-    # enough that a bond from an in-view atom to an out-of-view atom
-    # still has both endpoints in the cropped set. Twice the maximum
-    # AtomsPlotter cutoff (covalent_radii max ~1.65 Å * bond_cutoff=1)
-    # is a safe margin.
+    # Crop to the OVERLAY region — the first `repeat` cells starting at the
+    # origin — not the (possibly larger) density extent. This is what lets the
+    # density tile more than the atoms: with overlay repeat (1,1) over a density
+    # tiled (1,2), atoms are drawn only on the left cell. Margin large enough
+    # that a bond from an in-view atom to an out-of-view atom keeps both
+    # endpoints (2x the max AtomsPlotter cutoff, covalent_radii max ~1.65 Å).
+    lx = float(np.linalg.norm(atoms.cell[0]))
+    ly = float(np.linalg.norm(atoms.cell[1]))
+    x_lo, y_lo = 0.0, 0.0
+    x_hi, y_hi = int(repeat[1]) * lx, int(repeat[0]) * ly
     margin = 3.5
-    x_lo, x_hi, y_lo, y_hi = extent
     pos = tiled.get_positions()
     keep = (
         (pos[:, 0] >= x_lo - margin) & (pos[:, 0] <= x_hi + margin)
         & (pos[:, 1] >= y_lo - margin) & (pos[:, 1] <= y_hi + margin)
     )
+    # Height cutoff: hide the bottom slab layers that don't contribute to the STM image.
+    # Classification runs on the FULL padded supercell, not the margin-cropped subset:
+    # "auto" mode identifies substrate-bonded atoms (e.g. bottom H termination) by
+    # distance to their nearest substrate neighbour, and that neighbour can sit just
+    # outside the lateral margin (tuned for bond-drawing continuity, not for this) —
+    # cropping first was silently dropping the one atom the distance check needed.
+    symbols = np.array(tiled.get_chemical_symbols())
+    height_keep = _overlay_cutoff(pos, symbols, overlay_depth)
+    keep = keep & height_keep
     visible = tiled[keep]
     if len(visible) == 0:
         return
-
-    # Scale atoms and bond lines with the image extent so they stay
-    # readable across different cell sizes — same heuristic the previous
-    # hand-rolled overlay used (~3000 / image span for atom size).
-    img_span = max(extent[1] - extent[0], 1.0)
-    atom_scale = 3000.0 / img_span
-    bondlinewidth = max(10.0 / img_span, 0.5)
 
     plotter = atoms_plotter(
         atoms=visible,
@@ -207,8 +312,14 @@ def _overlay_atoms(ax, atoms, repeat, extent):
         show=False,
         show_unit_cell=False,
         constraints=False,
-        scale=atom_scale,
-        bondlinewidth=bondlinewidth,
+        scale=None,
+        atom_scale=atom_scale,
+        bondlinewidth=1.0,
     )
     plotter.ax = ax
+    fig = ax.get_figure()
+    ax_w_in = ax.get_position().width * fig.get_size_inches()[0]
+    span = ax.get_xlim()[1] - ax.get_xlim()[0]
+    plotter._pt_per_ang = 72.0 * ax_w_in / span
+    plotter._bond_lw = plotter.bondlinewidth * BOND_WIDTH_ANG * plotter._pt_per_ang
     plotter.plot_atoms_2D()

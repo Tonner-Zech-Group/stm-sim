@@ -2,7 +2,39 @@
 
 import numpy as np
 
-from stm_sim.io import read_cube
+from stm_sim.io import read_cube, read_parchg, read_volumetric
+
+
+def _write_parchg(path, ng=(8, 8, 12), cell=(6.0, 6.0, 10.0)):
+    """Write a minimal VASP PARCHG/CHGCAR (1 Ge atom, gaussian blob)."""
+    gx, gy, gz = np.meshgrid(*[np.linspace(0, 1, n, endpoint=False) for n in ng],
+                             indexing="ij")
+    rho = np.exp(-(((gx - .5) ** 2 + (gy - .5) ** 2 + (gz - .5) ** 2) / 0.02))
+    chg = (rho * (cell[0] * cell[1] * cell[2])).ravel(order="F")
+    lines = ["parchg test", "1.0", f"  {cell[0]} 0 0", f"  0 {cell[1]} 0",
+             f"  0 0 {cell[2]}", "Ge", "1", "Direct", "0.5 0.5 0.5", "",
+             f" {ng[0]} {ng[1]} {ng[2]}",
+             " ".join(f"{v:.6E}" for v in chg)]
+    path.write_text("\n".join(lines) + "\n")
+    return ng
+
+
+def test_read_parchg_shape_and_atoms(tmp_path):
+    p = tmp_path / "PARCHG"
+    ng = _write_parchg(p)
+    cd = read_parchg(p)
+    assert cd.data.shape == ng
+    assert len(cd.atoms) == 1 and cd.atoms.get_chemical_symbols() == ["Ge"]
+    assert cd.data.min() >= 0.0            # density non-negative
+    assert np.isclose(cd.dz, 10.0 / ng[2])
+
+
+def test_read_volumetric_autodetects_parchg(tmp_path):
+    p = tmp_path / "PARCHG"; _write_parchg(p)
+    # auto-detect by name -> parchg; explicit format on an odd name also works
+    assert read_volumetric(p).data.shape == read_parchg(p).data.shape
+    q = tmp_path / "density.dat"; _write_parchg(q)
+    assert read_volumetric(q, "parchg").data.shape == read_parchg(p).data.shape
 
 
 def test_read_cube_shape(ldos_cube_path):
