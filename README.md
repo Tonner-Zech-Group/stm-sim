@@ -33,6 +33,8 @@ cyclooctyne on Ge(001), VASP `PARCHG` (filled states); graphene: `tests/test_dat
 | **Constant current** (default) — tip height map, top substrate layer only in the overlay<br>`stm-sim PARCHG --overlay-depth auto` | **Tiling** — density repeated 2×2, atoms drawn in one cell<br>`stm-sim PARCHG -r 22 --overlay-repeat 11 --overlay-depth auto` |
 | ![point tip](docs/images/ge_tip_point.png) | ![1.4 A tip](docs/images/ge_tip_1.4.png) |
 | **Point tip** — ideal Tersoff-Hamann<br>`stm-sim PARCHG --no-atoms --radius 0` | **Finite tip, R = 1.4 Å** (default) — smoother, broader features<br>`stm-sim PARCHG --no-atoms` |
+| ![gaussian](docs/images/ge_point_gaussian.png) | |
+| **Point tip + Gaussian smearing** (σ = 3 grid points), the broadening model of the original `STM.py`<br>`stm-sim PARCHG --no-atoms --radius 0 --sigma 3` | |
 | ![constant height s](docs/images/ge_constant_height_s.png) | ![constant height pz](docs/images/ge_constant_height_pz.png) |
 | **Constant height** — current map; the protruding molecule dominates exponentially<br>`stm-sim PARCHG --no-atoms -m constant_height -H 6` | **Chen p<sub>z</sub> tip** — sharper lateral contrast<br>`stm-sim PARCHG --no-atoms -m constant_height -H 6 --tip-orbital pz` |
 | ![graphene](docs/images/graphene_constant_height.png) | |
@@ -71,6 +73,14 @@ over near-zero-density regions and are not shown.
 - **Constant height**: the density on a fixed plane — a current map.
 
 The finite tip radius `--radius` (default **1.4 Å**) is handled per Tersoff-Hamann: for a spherical tip the current is `I ∝ R² e^{2κR} ρ(tip center)`, so the radius shifts the probe point `R` farther from the surface (constant current: the tip center follows the iso-surface of `ρ·e^{−2κR}`, apex height = that surface − R; constant height: signal = `e^{2κR}·ρ` evaluated R farther out) with a uniform current gain — no convolution anywhere. The decay constant κ is estimated from the vacuum tail unless given via `--kappa`. Resolution loss emerges naturally because iso-surfaces farther from the surface are smoother. Set `--radius 0` for an ideal point tip.
+
+**Gaussian smearing** (`--sigma`): a Gaussian filter on the 2-D image, σ in grid points of the
+input density. With `--radius 0` this is the broadening model of the original `STM.py` (point
+tip + Gaussian). Unlike the original, the filter is applied periodically on one unit cell before
+tiling, so tiled images have no seams. `--sigma` can also be combined with the finite tip.
+
+**Non-orthogonal cells** are drawn on their true parallelogram (each pixel at its Cartesian
+position), and the atom overlay is clipped to it.
 
 Non-s tip orbitals (`--tip-orbital`) follow Chen's derivative rule with ψ ≈ √ρ (single-state approximation).
 
@@ -154,6 +164,7 @@ Requires `plams` (`pip install -e ".[plams]"`). The converter reads geometry dir
 | `--overlay-repeat` | = `--repeat` | Repeat for the atom overlay only |
 | `-c, --colormap` | `afmhot` | Matplotlib colormap name |
 | `--radius` | `1.4` | STM tip radius in Å, analytic Tersoff-Hamann (`0` = point tip) |
+| `--sigma` | `0` | Gaussian smearing of the image in grid points (`0` = off; with `--radius 0` = original `STM.py` model) |
 | `--kappa` | auto | Vacuum decay constant in 1/Å for the finite tip (default: estimated from the cube) |
 | `--tip-orbital` | `s` | Chen derivative rule, ψ ≈ √ρ (single-state approximation). z-character: `s`, `pz`, `dz2` — progressively sharper contrast. Lateral character: `px`, `py`, `dxy`, `dxz`, `dyz`, `dx2y2` — image lateral gradients, dark over flat regions |
 | `-z, --zoom` | `1` | Interpolation zoom factor |

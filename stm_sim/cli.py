@@ -76,6 +76,15 @@ def main(argv: list[str] | None = None) -> None:
         "radius with a uniform current gain — no convolution.",
     )
     parser.add_argument(
+        "--sigma",
+        type=float,
+        default=0.0,
+        help="Gaussian smearing of the image, standard deviation in grid points "
+        "of the input density (default: 0 = off). Applied periodically on one "
+        "unit cell; with --radius 0 this is the broadening model of the "
+        "original STM.py.",
+    )
+    parser.add_argument(
         "--kappa",
         type=float,
         default=None,
@@ -179,6 +188,7 @@ def main(argv: list[str] | None = None) -> None:
             zoom=args.zoom,
             colormap=args.colormap,
             zcut=args.zcut,
+            sigma=args.sigma,
         )
         result = simulate(cube, params)
     except ValueError as exc:

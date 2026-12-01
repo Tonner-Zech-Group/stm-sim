@@ -20,3 +20,6 @@ run graphene_constant_height.png "$CUBE" --radius 0 -m constant_height -H 2.5
 for o in s pz dz2 px dxz py dyz; do
     run "ge_chen_$o.png" "$PARCHG" --no-atoms -m constant_height -H 8 --tip-orbital "$o"
 done
+
+# Point tip + Gaussian smearing (sigma 3 grid points), original STM.py model
+run ge_point_gaussian.png "$PARCHG" --no-atoms --radius 0 --sigma 3

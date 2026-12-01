@@ -13,6 +13,7 @@ from io import BytesIO
 from pathlib import Path
 
 import matplotlib
+import matplotlib.patches
 import matplotlib.pyplot as plt
 import numpy as np
 from ase.build import make_supercell
@@ -75,18 +76,21 @@ def render(
     ax.set_ylabel(r"$y$ [$\mathrm{\AA}$]")
     ax.tick_params(direction="out")
 
+    # Draw on the true Cartesian grid: for a non-orthogonal cell the image
+    # is a parallelogram, which imshow (axis-aligned rectangle) would stretch.
     extent = [
         result.xarray.min(), result.xarray.max(),
         result.yarray.min(), result.yarray.max(),
     ]
-    mesh = ax.imshow(
-        result.imdata,
+    mesh = ax.pcolormesh(
+        result.xarray,
+        result.yarray,
+        np.ma.masked_invalid(result.imdata),
         cmap=colormap,
-        extent=extent,
-        origin="lower",
-        interpolation="bilinear",
-        aspect="equal",
+        shading="gouraud",
+        rasterized=True,
     )
+    outline = _image_outline(result)
 
     if show_colorbar:
         divider = make_axes_locatable(ax)
@@ -102,8 +106,16 @@ def render(
         # overlay_repeat lets the density tile more than the atom overlay, e.g.
         # repeat=(1,2) with overlay_repeat=(1,1) draws the surface twice in x but
         # the adsorbate/atoms only on the left cell.
-        _overlay_atoms(ax, atoms, overlay_repeat or repeat, extent,
+        _overlay_atoms(ax, atoms, overlay_repeat or repeat,
                        atom_scale=atom_scale, overlay_depth=overlay_depth)
+        # Clip the overlay to the image parallelogram (a no-op for
+        # orthogonal cells, where it equals the axes rectangle).
+        clip = matplotlib.patches.Polygon(outline, closed=True,
+                                          transform=ax.transData)
+        artists = list(ax.collections) + list(ax.lines) + list(ax.patches)
+        for art in artists:
+            if art is not mesh:
+                art.set_clip_path(clip)
 
     # Clip to image extent so periodic images outside don't expand the figure
     ax.set_xlim(extent[0], extent[1])
@@ -243,7 +255,14 @@ def _nth_layer_zmin(sub_z, n_layers):
     return float(zs_desc[boundaries[n_layers - 1]]) - 0.05
 
 
-def _overlay_atoms(ax, atoms, repeat, extent, atom_scale=0.35, overlay_depth=None):
+def _image_outline(result: STMResult) -> np.ndarray:
+    """Corners of the (tiled) image in Cartesian coordinates, shape (4, 2)."""
+    X, Y = result.xarray, result.yarray
+    idx = [(0, 0), (0, -1), (-1, -1), (-1, 0)]
+    return np.array([[X[i, j], Y[i, j]] for i, j in idx])
+
+
+def _overlay_atoms(ax, atoms, repeat, atom_scale=0.35, overlay_depth=None):
     """Overlay atoms + bonds using :class:`AtomsPlotter.atoms_plotter`.
 
     AtomsPlotter does bond detection via ``ase.neighborlist`` against
@@ -281,15 +300,19 @@ def _overlay_atoms(ax, atoms, repeat, extent, atom_scale=0.35, overlay_depth=Non
     # tiled (1,2), atoms are drawn only on the left cell. Margin large enough
     # that a bond from an in-view atom to an out-of-view atom keeps both
     # endpoints (2x the max AtomsPlotter cutoff, covalent_radii max ~1.65 Å).
-    lx = float(np.linalg.norm(atoms.cell[0]))
-    ly = float(np.linalg.norm(atoms.cell[1]))
-    x_lo, y_lo = 0.0, 0.0
-    x_hi, y_hi = int(repeat[1]) * lx, int(repeat[0]) * ly
+    # Done in fractional coordinates of the in-plane cell so it also holds
+    # for non-orthogonal cells; the Angstrom margin is converted per axis via
+    # the cell height perpendicular to the other vector.
+    a2, b2 = cell_x[:2], cell_y[:2]
+    area = abs(a2[0] * b2[1] - a2[1] * b2[0])
     margin = 3.5
+    m_a = margin / (area / np.linalg.norm(b2))   # fractional margin along a
+    m_b = margin / (area / np.linalg.norm(a2))   # fractional margin along b
     pos = tiled.get_positions()
+    frac = pos[:, :2] @ np.linalg.inv(np.array([a2, b2]))
     keep = (
-        (pos[:, 0] >= x_lo - margin) & (pos[:, 0] <= x_hi + margin)
-        & (pos[:, 1] >= y_lo - margin) & (pos[:, 1] <= y_hi + margin)
+        (frac[:, 0] >= -m_a) & (frac[:, 0] <= int(repeat[1]) + m_a)
+        & (frac[:, 1] >= -m_b) & (frac[:, 1] <= int(repeat[0]) + m_b)
     )
     # Height cutoff: hide the bottom slab layers that don't contribute to the STM image.
     # Classification runs on the FULL padded supercell, not the margin-cropped subset:

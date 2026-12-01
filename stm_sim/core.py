@@ -93,6 +93,12 @@ class STMParams:
         Constant-current pixels where the isosurface is not found become
         NaN instead of the zmax sentinel, so they cannot silently enter
         downstream statistics.
+    sigma
+        Gaussian smearing of the 2-D image, standard deviation in grid
+        points of the input density (0 = off).  With radius=0 this is the
+        broadening model of the original STM.py (point tip + Gaussian);
+        it is applied periodically on one unit cell before tiling, so
+        tiles stay seamless.
     """
 
     mode: str = DEFAULT_MODE
@@ -106,6 +112,7 @@ class STMParams:
     colormap: str = DEFAULT_COLORMAP
     zcut: float = 0.0
     missed_as_nan: bool = False
+    sigma: float = 0.0
 
     def __post_init__(self) -> None:
         if self.mode not in ("constant_current", "constant_height"):
@@ -121,6 +128,11 @@ class STMParams:
         if self.radius < 0:
             raise ValueError(
                 f"radius must be non-negative, got {self.radius!r}"
+            )
+        if not (np.isfinite(self.sigma) and self.sigma >= 0):
+            raise ValueError(
+                f"sigma must be a non-negative number of grid points, "
+                f"got {self.sigma!r}"
             )
         if self.kappa is not None and not (
                 np.isfinite(self.kappa) and self.kappa > 0):
@@ -243,6 +255,11 @@ def simulate(cube: CubeData, params: STMParams | None = None) -> STMResult:
         # R farther from the surface (toward the vacuum / index-0 side).
         depth = params.height - (params.radius if finite_tip else 0.0)
         imdata, missed = gain * _constant_height(cube, depth), 0
+
+    # Gaussian smearing (grid points), periodic on the single cell
+    if params.sigma > 0:
+        imdata = ndimage.gaussian_filter(imdata, sigma=params.sigma,
+                                         order=0, mode="wrap")
 
     # Tile to requested repeats (note: repeat order is [y, x] for numpy)
     tile_reps = (params.repeat[1], params.repeat[0])
