@@ -1,34 +1,69 @@
 # stm-sim
 
-Simulated STM image generation (library + command-line tool) from DFT cube / VASP PARCHG files using the Tersoff-Hamann approximation.
+Simulated STM images (Python library + command-line tool) in the Tersoff-Hamann approximation.
 
-Part of the PThC3 (BSc 6th semester) Praktikum at Universitat Leipzig.
+**Supported inputs**
 
-## Overview
+| Format | Source | How |
+|---|---|---|
+| Gaussian cube (`.cube`) | any code, e.g. AMS/BAND, VASP post-processing | read directly |
+| VASP densities (`PARCHG`, `CHGCAR`, `CHG`) | VASP partial/total charge density | read directly (auto-detected from the file name, or `--format parchg`) |
+| AMS-BAND `TAPE41` | AMS/BAND | converted to cube with the bundled `vol2cube` (needs the `plams` extra) |
 
-`stm-sim` reads Gaussian cube files (e.g. LDOS data from BAND/AMS or VASP) and produces simulated Scanning Tunneling Microscopy images in two modes:
+Part of the PThC3 (BSc 6th semester) Praktikum at Universität Leipzig.
 
-- **Constant current**: finds the z-height where electron density equals a threshold -- produces a topographic map
-- **Constant height**: slices the density at a fixed height -- produces a current map
+## Quick start
 
-The finite tip radius `--radius` (default **1.4 Å**) is handled per Tersoff-Hamann: for a spherical tip the current is `I ∝ R² e^{2κR} ρ(tip center)`, so the radius shifts the probe point `R` farther from the surface (constant current: the tip center follows the iso-surface of `ρ·e^{−2κR}`, apex height = that surface − R; constant height: signal = `e^{2κR}·ρ` evaluated R farther out) with a uniform current gain -- no convolution anywhere. The decay constant κ is estimated from the cube's vacuum tail unless given via `--kappa`. Resolution loss emerges naturally because iso-surfaces farther from the surface are smoother. Set `--radius 0` for an ideal point tip.
+```bash
+pip install "stm-sim @ git+https://github.com/hweiske/stm-sim.git"
+stm-sim PARCHG                  # -> PARCHG_stm.png
+```
 
-On read, atoms are centred along the z-direction of the cell so that there is vacuum above **and** below the slab; the cube data is rolled by the same number of grid points along z, keeping the LDOS aligned with the atoms. The shift is rounded to the nearest grid point so no resampling is introduced.
+This gives a constant-current topograph with an automatically chosen iso-density, a
+1.4 Å Tersoff-Hamann tip and the atoms drawn on top. `stm-sim --help` lists all options.
+
+## Examples
+
+All images below were made with the command shown (plus `--dpi 90`); `docs/images/make_images.sh` regenerates them. Ge examples:
+cyclooctyne on Ge(001), VASP `PARCHG` (filled states); graphene: `tests/test_data/LDOS.cube`.
+
+| | |
+|:---:|:---:|
+| ![constant current](docs/images/ge_constant_current.png) | ![tiled](docs/images/ge_repeat.png) |
+| **Constant current** (default) — tip height map, top substrate layer only in the overlay<br>`stm-sim PARCHG --overlay-depth auto` | **Tiling** — density repeated 2×2, atoms drawn in one cell<br>`stm-sim PARCHG -r 22 --overlay-repeat 11 --overlay-depth auto` |
+| ![point tip](docs/images/ge_tip_point.png) | ![1.4 A tip](docs/images/ge_tip_1.4.png) |
+| **Point tip** — ideal Tersoff-Hamann<br>`stm-sim PARCHG --no-atoms --radius 0` | **Finite tip, R = 1.4 Å** (default) — smoother, broader features<br>`stm-sim PARCHG --no-atoms` |
+| ![constant height s](docs/images/ge_constant_height_s.png) | ![constant height pz](docs/images/ge_constant_height_pz.png) |
+| **Constant height** — current map; the protruding molecule dominates exponentially<br>`stm-sim PARCHG --no-atoms -m constant_height -H 6` | **Chen p<sub>z</sub> tip** — sharper lateral contrast<br>`stm-sim PARCHG --no-atoms -m constant_height -H 6 --tip-orbital pz` |
+| ![graphene](docs/images/graphene_constant_height.png) | |
+| **Cube input**, point tip, constant height<br>`stm-sim LDOS.cube --radius 0 -m constant_height -H 2.5` | |
+
+`-H` is the depth of the probe plane **below the top of the cell** (vacuum side), not a
+height above the surface: in the Ge example the topmost atom sits 8 Å below the cell top,
+so `-H 6` (minus the 1.4 Å tip shift) places the plane about 3.4 Å above the molecule.
+
+## Method
+
+- **Constant current**: finds the z-height where the electron density equals a threshold — a topographic map. Without `--rho` the threshold is chosen automatically (dynaSTM geometric-mean iso from the tunnelling shell above the surface).
+- **Constant height**: the density on a fixed plane — a current map.
+
+The finite tip radius `--radius` (default **1.4 Å**) is handled per Tersoff-Hamann: for a spherical tip the current is `I ∝ R² e^{2κR} ρ(tip center)`, so the radius shifts the probe point `R` farther from the surface (constant current: the tip center follows the iso-surface of `ρ·e^{−2κR}`, apex height = that surface − R; constant height: signal = `e^{2κR}·ρ` evaluated R farther out) with a uniform current gain — no convolution anywhere. The decay constant κ is estimated from the vacuum tail unless given via `--kappa`. Resolution loss emerges naturally because iso-surfaces farther from the surface are smoother. Set `--radius 0` for an ideal point tip.
+
+Non-s tip orbitals (`--tip-orbital`) follow Chen's derivative rule with ψ ≈ √ρ (single-state approximation).
+
+On read, atoms are centred along the z-direction of the cell so that there is vacuum above **and** below the slab; the density is rolled by the same number of grid points along z, keeping it aligned with the atoms. The shift is rounded to the nearest grid point so no resampling is introduced.
 
 ## Installation
 
+From GitHub:
 ```bash
-pip install -e .
+pip install "stm-sim @ git+https://github.com/hweiske/stm-sim.git"            # core + CLI
+pip install "stm-sim[plams] @ git+https://github.com/hweiske/stm-sim.git"     # + TAPE41 conversion
 ```
 
-For the desktop interactive GUI (requires Tk):
+From a checkout:
 ```bash
-pip install -e ".[interactive]"
-```
-
-For development (adds pytest):
-```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"          # adds pytest
 ```
 
 ## Usage
@@ -38,12 +73,16 @@ pip install -e ".[dev]"
 ```bash
 # Constant-current image (default; iso-density chosen automatically)
 stm-sim LDOS.cube -o stm_image.png
+stm-sim PARCHG -o stm_image.png
 
-# Constant-height image
-stm-sim LDOS.cube -m constant_height -H 1.5 -o stm_image.png
+# Explicit iso-density, point tip
+stm-sim LDOS.cube --rho 1e-3 --radius 0
+
+# Constant-height image, plane 6 Å below the top of the cell
+stm-sim PARCHG -m constant_height -H 6 -o stm_image.png
 
 # 2x2 supercell repeat
-stm-sim LDOS.cube --rho 0.001 -r 22 -o stm_2x2.png
+stm-sim PARCHG -r 22 -o stm_2x2.png
 
 # All options
 stm-sim --help
@@ -52,12 +91,12 @@ stm-sim --help
 ### Python API
 
 ```python
-from stm_sim.io import read_cube
+from stm_sim.io import read_volumetric      # cube or PARCHG/CHGCAR
 from stm_sim.core import STMParams, simulate
 from stm_sim.plotting import save_png
 
-cube = read_cube("LDOS.cube")
-params = STMParams(mode="constant_current", rho=1e-3, repeat=(2, 2))
+cube = read_volumetric("PARCHG")
+params = STMParams(repeat=(2, 2))           # constant current, auto iso, 1.4 Å tip
 result = simulate(cube, params)
 save_png(result, "stm_image.png", atoms=cube.atoms, repeat=(2, 2))
 ```
@@ -87,7 +126,7 @@ Requires `plams` (`pip install -e ".[plams]"`). The converter reads geometry dir
 | `--format` | `auto` | `auto`, `cube` or `parchg` (auto: PARCHG/CHGCAR/CHG or `.vasp` → parchg, else cube) |
 | `-m, --mode` | `constant_current` | `constant_current` or `constant_height` |
 | `--rho` | auto | Constant-current iso-density; default = dynaSTM geometric-mean iso from the tunnelling shell above the surface |
-| `-H, --height` | `20` | Scan height in Å (constant-height) |
+| `-H, --height` | `20` | Constant-height probe plane, depth in Å below the top of the cell |
 | `-r, --repeat` | `11` | Unit cell repeats as two digits, e.g. `22` |
 | `--overlay-repeat` | = `--repeat` | Repeat for the atom overlay only |
 | `-c, --colormap` | `afmhot` | Matplotlib colormap name |
@@ -109,7 +148,7 @@ Requires `plams` (`pip install -e ".[plams]"`). The converter reads geometry dir
 stm_sim/
     __init__.py     # Version
     defaults.py     # Default parameters
-    io.py           # Cube file reader (ASE)
+    io.py           # Cube / VASP PARCHG readers, z-centring, auto iso-density
     core.py         # STM simulation (constant-current, constant-height, projection)
     plotting.py     # Headless image rendering (atom overlay via AtomsPlotter)
     cli.py          # Command-line interface
