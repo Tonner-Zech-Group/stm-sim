@@ -4,10 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stm-sim"
-version = "0.2.0"
-description = "Simulated STM image generation from DFT cube files (Tersoff-Hamann approximation)"
+version = "0.3.0"
+description = "Simulated STM images from DFT densities (cube, VASP PARCHG, AMS TAPE41) in the Tersoff-Hamann approximation"
 readme = "README.md"
 requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [
+    {name = "Patrick Melix", email = "patrick.melix@uni-leipzig.de"},
+    {name = "Hendrik Weiske", email = "hendrik.weiske@uni-leipzig.de"},
+]
 dependencies = [
     "ase>=3.22",
     "numpy>=1.24",
@@ -15,6 +20,9 @@ dependencies = [
     "matplotlib>=3.7",
     "AtomsPlotter>=0.3.3",
 ]
+
+[project.urls]
+Repository = "https://github.com/hweiske/stm-sim"
 
 [project.optional-dependencies]
 interactive = ["matplotlib[tk]"]

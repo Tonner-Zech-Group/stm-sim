@@ -61,11 +61,15 @@ def test_convert_with_centering(tmp_path):
     from stm_sim.io import read_cube
 
     cube = read_cube(written[0])
-    # After centering, the raw positions (before origin subtraction) have
-    # centroid at zero.  read_cube subtracts origin, so check that the
-    # centroid shifted by origin is near zero.
+    # vol2cube centering puts the atom centroid at zero.  read_cube keeps
+    # that laterally (it only subtracts the origin), but along z it
+    # re-centres the slab on the cell midpoint, rounded to a whole grid
+    # step -- so z is checked against the midpoint within dz/2.
     centroid_abs = cube.atoms.positions.mean(axis=0) + cube.origin
-    assert np.allclose(centroid_abs, 0.0, atol=0.1)
+    assert np.allclose(centroid_abs[:2], 0.0, atol=1e-6)
+    z = cube.atoms.positions[:, 2]
+    z_mid = 0.5 * (z.min() + z.max())
+    assert abs(z_mid - cube.atoms.cell[2, 2] / 2) <= cube.dz / 2 + 1e-9
 
 
 def test_convert_with_flip(tmp_path):

@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "stm-sim: simulated STM images in the Tersoff-Hamann approximation"
+version: 0.3.0
+date-released: 2026-12-01
+license: MIT
+repository-code: "https://github.com/hweiske/stm-sim"
+authors:
+  - family-names: Melix
+    given-names: Patrick
+    affiliation: "Leipzig University"
+    orcid: "https://orcid.org/0000-0002-1027-1272"
+  - family-names: Weiske
+    given-names: Hendrik
+    affiliation: "Leipzig University"
+    orcid: "https://orcid.org/0000-0002-6141-1749"
+abstract: >
+  Python library and command-line tool for simulated scanning tunnelling
+  microscopy images from DFT densities (Gaussian cube, VASP PARCHG/CHGCAR,
+  AMS-BAND TAPE41). Constant-current and constant-height modes, analytic
+  Tersoff-Hamann finite tip, Chen derivative rule for non-s tip orbitals,
+  and atom overlays.
+keywords:
+  - scanning tunnelling microscopy
+  - STM simulation
+  - Tersoff-Hamann
+  - Chen derivative rule
+  - density functional theory
+  - VASP
+  - AMS BAND

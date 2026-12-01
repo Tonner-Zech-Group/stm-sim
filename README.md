@@ -186,3 +186,8 @@ GrafPeter services repository (`stm-web`), which installs `stm-sim` as a depende
 ```bash
 pytest tests/ -v
 ```
+
+## Citation and license
+
+MIT licensed (see [LICENSE](LICENSE)). If you use stm-sim in published work, please cite
+it via [CITATION.cff](CITATION.cff) (GitHub: "Cite this repository").
