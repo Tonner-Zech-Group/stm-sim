@@ -1,5 +1,7 @@
 # stm-sim
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24715978.svg)](https://doi.org/10.5281/zenodo.24715978)
+
 Simulated STM images (Python library + command-line tool) in the Tersoff-Hamann approximation.
 
 **Supported inputs**
@@ -190,4 +192,6 @@ pytest tests/ -v
 ## Citation and license
 
 MIT licensed (see [LICENSE](LICENSE)). If you use stm-sim in published work, please cite
-it via [CITATION.cff](CITATION.cff) (GitHub: "Cite this repository").
+it via its Zenodo DOI [10.5281/zenodo.24715978](https://doi.org/10.5281/zenodo.24715978)
+(always the latest version; each release also has its own version DOI) or
+[CITATION.cff](CITATION.cff) (GitHub: "Cite this repository").

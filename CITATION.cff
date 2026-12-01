@@ -6,6 +6,7 @@ version: 1.0.0
 date-released: 2026-12-01
 license: MIT
 repository-code: "https://github.com/hweiske/stm-sim"
+doi: 10.5281/zenodo.24715978
 authors:
   - family-names: Melix
     given-names: Patrick
