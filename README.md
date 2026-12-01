@@ -10,8 +10,6 @@ Simulated STM images (Python library + command-line tool) in the Tersoff-Hamann 
 | VASP densities (`PARCHG`, `CHGCAR`, `CHG`) | VASP partial/total charge density | read directly (auto-detected from the file name, or `--format parchg`) |
 | AMS-BAND `TAPE41` | AMS/BAND | converted to cube with the bundled `vol2cube` (needs the `plams` extra) |
 
-Part of the PThC3 (BSc 6th semester) Praktikum at Universität Leipzig.
-
 ## Quick start
 
 ```bash
@@ -41,6 +39,29 @@ cyclooctyne on Ge(001), VASP `PARCHG` (filled states); graphene: `tests/test_dat
 `-H` is the depth of the probe plane **below the top of the cell** (vacuum side), not a
 height above the surface: in the Ge example the topmost atom sits 8 Å below the cell top,
 so `-H 6` (minus the 1.4 Å tip shift) places the plane about 3.4 Å above the molecule.
+
+### Chen tip orbitals
+
+Constant height with the plane close to the molecule (`-H 8`, ≈1.4 Å above the topmost
+atom after the tip shift), one image per `--tip-orbital`:
+`stm-sim PARCHG --no-atoms -m constant_height -H 8 --tip-orbital <orbital>`
+
+| z-character | | |
+|:---:|:---:|:---:|
+| ![s](docs/images/ge_chen_s.png) | ![pz](docs/images/ge_chen_pz.png) | ![dz2](docs/images/ge_chen_dz2.png) |
+| `s` | `pz` — sharper | `dz2` — sharpest |
+| **x-character** | | **y-character** |
+| ![px](docs/images/ge_chen_px.png) | ![dxz](docs/images/ge_chen_dxz.png) | ![py](docs/images/ge_chen_py.png) |
+| `px` — two lobes along x, node over the protrusion | `dxz` | `py` — two lobes along y |
+| ![dyz](docs/images/ge_chen_dyz.png) | | |
+| `dyz` | | |
+
+Lateral derivative tips image the *gradient* of the wavefunction, so a protrusion
+appears as a pair of lobes with a dark node on top. Far from the surface (small `-H`)
+the density approaches the noise floor of the input and the derivatives become noisy;
+move the plane closer for the non-s tips. **Known limitation:** `dxy` and `dx2y2`
+(lateral second derivatives of ψ ≈ √ρ) are currently dominated by grid-scale artefacts
+over near-zero-density regions and are not shown.
 
 ## Method
 

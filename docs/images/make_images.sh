@@ -15,3 +15,8 @@ run ge_tip_1.4.png           "$PARCHG" --no-atoms
 run ge_constant_height_s.png "$PARCHG" --no-atoms -m constant_height -H 6
 run ge_constant_height_pz.png "$PARCHG" --no-atoms -m constant_height -H 6 --tip-orbital pz
 run graphene_constant_height.png "$CUBE" --radius 0 -m constant_height -H 2.5
+
+# Chen tip orbitals (dxy / dx2y2 omitted: grid-scale artefacts, see README)
+for o in s pz dz2 px dxz py dyz; do
+    run "ge_chen_$o.png" "$PARCHG" --no-atoms -m constant_height -H 8 --tip-orbital "$o"
+done
